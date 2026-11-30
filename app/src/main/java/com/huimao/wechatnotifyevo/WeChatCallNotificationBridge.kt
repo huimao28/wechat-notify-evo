@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.app.Person
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -120,7 +122,7 @@ object WeChatCallNotificationBridge {
                     context, sbn, WeChatCallProxyReceiver.ACTION_DISMISS_MIRROR, callUiIntent
                 )
                 Log.i(TAG, "Incoming CallStyle controls realAnswer=${realAnswer != null} realDecline=${realDecline != null}")
-                Notification.CallStyle.forIncomingCall(person(source, title), decline, answer)
+                Notification.CallStyle.forIncomingCall(person(context, source, title), decline, answer)
             }
             WeChatCallPhase.ONGOING -> {
                 val endOrDismiss = hangUp ?: proxyIntent(
@@ -130,7 +132,7 @@ object WeChatCallNotificationBridge {
                     source.fullScreenIntent ?: source.contentIntent,
                 )
                 Log.i(TAG, "Ongoing CallStyle control realHangUp=${hangUp != null}")
-                Notification.CallStyle.forOngoingCall(person(source, title), endOrDismiss)
+                Notification.CallStyle.forOngoingCall(person(context, source, title), endOrDismiss)
             }
         }
 
@@ -214,24 +216,45 @@ object WeChatCallNotificationBridge {
         )
     }
 
-    private fun person(source: Notification, fallbackName: String): Person {
+    private fun person(context: Context, source: Notification, fallbackName: String): Person {
+        val extras = source.extras
         val sourcePerson = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            source.extras?.getParcelable("android.callPerson", Person::class.java)
+            extras?.getParcelable("android.callPerson", Person::class.java)
         } else {
-            @Suppress("DEPRECATION") source.extras?.getParcelable("android.callPerson")
+            @Suppress("DEPRECATION") extras?.getParcelable("android.callPerson")
         }
-        if (sourcePerson != null) return sourcePerson
         val builder = Person.Builder()
-            .setName(fallbackName.ifBlank { "微信联系人" })
+            .setName(sourcePerson?.name ?: fallbackName.ifBlank { "微信联系人" })
             .setImportant(true)
-        // A resource Icon owned by com.tencent.mm cannot safely be rebuilt by our
-        // package. Only copy a bitmap/data/URI large icon; otherwise omit it.
-        source.getLargeIcon()?.let { icon ->
-            if (icon.type != android.graphics.drawable.Icon.TYPE_RESOURCE) {
-                builder.setIcon(icon)
-            }
+
+        val candidates = buildList {
+            sourcePerson?.icon?.let { add("callPerson" to it) }
+            source.getLargeIcon()?.let { add("largeIcon" to it) }
+            extras?.iconOrBitmap(Notification.EXTRA_LARGE_ICON_BIG)?.let { add("largeIconBig" to it) }
+            extras?.iconOrBitmap(Notification.EXTRA_LARGE_ICON)?.let { add("extraLargeIcon" to it) }
         }
+        val selected = candidates.firstNotNullOfOrNull { (origin, icon) ->
+            // Re-render foreign resource icons into a bitmap owned by this app so
+            // SystemUI can resolve them after WeChat's temporary URI grants expire.
+            val safe = AvatarIconProcessor.circularize(context, icon)
+                ?: icon.takeUnless { Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && it.type == Icon.TYPE_RESOURCE }
+            if (safe != null) {
+                Log.w(TAG, "AVATAR source=$origin type=${if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) icon.type else -1} converted=${safe !== icon}")
+                safe
+            } else null
+        }
+        if (selected == null) Log.w(TAG, "AVATAR none") else builder.setIcon(selected)
         return builder.build()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun android.os.Bundle.iconOrBitmap(key: String): Icon? {
+        val value = get(key)
+        return when (value) {
+            is Icon -> value
+            is Bitmap -> Icon.createWithBitmap(value)
+            else -> null
+        }
     }
 
     private fun ensureChannel(context: Context) {
