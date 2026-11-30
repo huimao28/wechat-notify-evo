@@ -16,17 +16,19 @@ object WeChatCallNotificationBridge {
     private const val CHANNEL_ID = "wechat_calls_v1"
     private const val CHANNEL_NAME = "微信来电"
     private const val TAG = "WNE.CallStyle"
-    private const val CALL_NOTIFICATION_ID = 0x5ca11001
+    const val CALL_NOTIFICATION_ID = 0x5ca11001
     private const val DIAGNOSTIC_ID = 0x5ca11fff
 
     fun notificationId(@Suppress("UNUSED_PARAMETER") key: String): Int = CALL_NOTIFICATION_ID
 
     fun cancel(context: Context, @Suppress("UNUSED_PARAMETER") key: String = "") {
+        WeChatCallForegroundService.stop(context)
         context.getSystemService(NotificationManager::class.java)?.cancel(CALL_NOTIFICATION_ID)
     }
 
     fun cancelAll(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        WeChatCallForegroundService.stop(context)
         nm.cancel(CALL_NOTIFICATION_ID)
         nm.cancel(DIAGNOSTIC_ID)
     }
@@ -150,8 +152,7 @@ object WeChatCallNotificationBridge {
         val posted = runCatching {
             val built = builder.build()
             Log.w(TAG, "POST key=${sbn.key} id=$CALL_NOTIFICATION_ID phase=${decision.phase} channel=$CHANNEL_ID")
-            manager.notify(CALL_NOTIFICATION_ID, built)
-            true
+            WeChatCallForegroundService.publish(context, built)
         }.onFailure {
             Log.e(TAG, "POST_FAIL key=${sbn.key} error=${it.javaClass.simpleName}:${it.message}", it)
         }.getOrDefault(false)

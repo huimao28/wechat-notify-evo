@@ -85,6 +85,16 @@
              describes keeping a NotificationListenerService process available, so
              specialUse is declared rather than misrepresenting it as dataSync. -->
         <service
+            android:name=".WeChatCallForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Mirror an active WeChat VoIP call as an Android CallStyle foreground notification; active only for the duration of the call." />
+        </service>
+
+        <service
             android:name=".OptionalKeepAliveService"
             android:exported="false"
             android:foregroundServiceType="specialUse"
