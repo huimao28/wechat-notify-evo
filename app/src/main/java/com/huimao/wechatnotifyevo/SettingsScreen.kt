@@ -745,6 +745,7 @@ private val previewState = SettingsUiState(
     postGranted = false,
     showPostPermission = true,
     enabled = true,
+    callStyleEnabled = true,
     replyEnabled = true,
     androidAutoCompatActionsEnabled = false,
     groupEnabled = true,
