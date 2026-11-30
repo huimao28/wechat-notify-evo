@@ -1,4 +1,39 @@
-# v1.1.0-beta.12
+# v1.1.0
+
+这是 v1.1.0 正式稳定版，聚焦微信通知进化与微信语音/视频通话的系统 CallStyle 体验。
+
+## 微信通话 CallStyle
+
+- 新增 **通话 CallStyle 开关**，默认开启；关闭后保留微信原生通话通知，不再发布镜像 CallStyle。
+- 微信来电识别支持 `CATEGORY_CALL`、VoIP 渠道、CallStyle 字段、语义 Action、通知文案和双通知状态切换。
+- 来电阶段显示接听/拒接按钮；微信未公开真实操作时，按钮通过可见跳板 Activity 打开微信通话界面，规避 Android 后台启动限制。
+- 接通后切换为静音的 ongoing CallStyle，避免系统默认来电铃声继续响。
+- ongoing CallStyle 恢复系统通话计时器，计时起点优先使用微信原通知时间。
+- CallStyle 来电使用系统默认电话铃声；来电和通话中使用独立通知渠道。
+- 微信原始通知始终保留，通话结束后清理 CallStyle 镜像，避免影响微信原生接听流程。
+
+## 通话头像与显示
+
+- 优先使用微信 CallStyle、largeIcon 和 extras 中的头像。
+- 增加同用户同名会话头像兜底。
+- 新增私有持久化头像缓存：最多 200 个，90 天自动过期；即使进程重启也可继续匹配来电者头像。
+- 从来电文案提取真实联系人名称，例如 `huimao邀请你语音通话` 显示为 `huimao`，不再显示 `WeChat`。
+- 头像跨包资源会转换为本应用拥有的 Bitmap，改善 SystemUI 兼容性。
+
+## 通知进化
+
+- 保留多会话 MessagingStyle、统一摘要、直接回复、已读入口、气泡和 Android Auto 兼容能力。
+- 保留 OpenAI-compatible Chat Completions / Responses、多 Provider、模型管理与本地配置能力。
+- 保留通知监听器连接恢复、可选前台保活和诊断日志。
+
+## 限制说明
+
+- 微信不同版本可能不公开接听、拒接或挂断 PendingIntent；未公开时第三方只能打开微信通话界面，不能保证自动接听或自动挂断。
+- CallStyle 与系统胶囊的具体视觉由 Android SystemUI 和设备厂商决定。
+- 应用不接管微信媒体、麦克风、音频路由，也不注册虚假的 Telecom 通话。
+
+---
+
 
 - Pixel/AOSP 上即使微信只发布普通来电通知，也生成系统 `Notification.CallStyle` 外观。
 - “接听”代理按钮打开微信真实来电页面，不保证自动接通；“拒绝”仅关闭代理 CallStyle，不会真正拒接微信来电。
