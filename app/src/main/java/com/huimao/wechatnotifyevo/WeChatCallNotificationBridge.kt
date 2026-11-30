@@ -112,18 +112,22 @@ object WeChatCallNotificationBridge {
         val hangUp = hangUpExtra ?: actionIntent(decision.hangUpIndex)
         val style = when (decision.phase) {
             WeChatCallPhase.INCOMING -> {
+                val callUiIntent = source.fullScreenIntent ?: source.contentIntent
                 val answer = realAnswer ?: proxyIntent(
-                    context, sbn, WeChatCallProxyReceiver.ACTION_OPEN_WECHAT_CALL, source.contentIntent
+                    context, sbn, WeChatCallProxyReceiver.ACTION_OPEN_WECHAT_CALL, callUiIntent
                 )
                 val decline = realDecline ?: proxyIntent(
-                    context, sbn, WeChatCallProxyReceiver.ACTION_DISMISS_MIRROR, null
+                    context, sbn, WeChatCallProxyReceiver.ACTION_DISMISS_MIRROR, callUiIntent
                 )
                 Log.i(TAG, "Incoming CallStyle controls realAnswer=${realAnswer != null} realDecline=${realDecline != null}")
                 Notification.CallStyle.forIncomingCall(person(source, title), decline, answer)
             }
             WeChatCallPhase.ONGOING -> {
                 val endOrDismiss = hangUp ?: proxyIntent(
-                    context, sbn, WeChatCallProxyReceiver.ACTION_DISMISS_MIRROR, null
+                    context,
+                    sbn,
+                    WeChatCallProxyReceiver.ACTION_DISMISS_MIRROR,
+                    source.fullScreenIntent ?: source.contentIntent,
                 )
                 Log.i(TAG, "Ongoing CallStyle control realHangUp=${hangUp != null}")
                 Notification.CallStyle.forOngoingCall(person(source, title), endOrDismiss)

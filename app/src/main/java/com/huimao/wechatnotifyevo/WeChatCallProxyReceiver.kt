@@ -7,39 +7,36 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 
-/**
- * Proxy controls used only when WeChat exposes no public call actions.
- * "Answer" opens WeChat's authoritative call UI; "Decline" only dismisses our mirror.
- */
+/** Opens WeChat's authoritative call UI when no real call action is exposed. */
 class WeChatCallProxyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val key = intent.getStringExtra(EXTRA_NOTIFICATION_KEY) ?: return
         when (intent.action) {
-            ACTION_OPEN_WECHAT_CALL -> {
+            ACTION_OPEN_WECHAT_CALL, ACTION_DISMISS_MIRROR -> {
                 val source = intent.pendingIntentExtra(EXTRA_SOURCE_CONTENT_INTENT)
-                val opened = source?.let { pending ->
-                    runCatching {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                            val options = android.app.ActivityOptions.makeBasic()
-                                .setPendingIntentBackgroundActivityStartMode(
-                                    android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                                )
-                            pending.send(context, 0, null, null, null, null, options.toBundle())
-                        } else {
-                            pending.send()
-                        }
-                        true
-                    }.getOrDefault(false)
-                } ?: false
-                Log.i(TAG, "Proxy answer opened WeChat=$opened")
-                WeChatCallNotificationBridge.cancel(context, key)
-            }
-            ACTION_DISMISS_MIRROR -> {
-                Log.i(TAG, "Proxy decline dismissed mirror only")
-                WeChatCallNotificationBridge.cancel(context, key)
+                val opened = source?.let { sendSourceIntent(context, it) } ?: false
+                Log.i(TAG, "Proxy action=${intent.action} opened WeChat call UI=$opened key=$key")
+                // Keep the mirror alive. These fallback controls only navigate to
+                // WeChat; they do not prove that the call was answered or ended.
             }
         }
     }
+
+    private fun sendSourceIntent(context: Context, pending: PendingIntent): Boolean =
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val options = android.app.ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                pending.send(context, 0, null, null, null, null, options.toBundle())
+            } else {
+                pending.send()
+            }
+            true
+        }.onFailure {
+            Log.e(TAG, "Unable to open WeChat call UI: ${it.javaClass.simpleName}:${it.message}", it)
+        }.getOrDefault(false)
 
     @Suppress("DEPRECATION")
     private fun Intent.pendingIntentExtra(name: String): PendingIntent? =
