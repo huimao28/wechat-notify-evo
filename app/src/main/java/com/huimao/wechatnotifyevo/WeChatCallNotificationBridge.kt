@@ -122,7 +122,7 @@ object WeChatCallNotificationBridge {
                     context, sbn, WeChatCallProxyReceiver.ACTION_DISMISS_MIRROR, callUiIntent
                 )
                 Log.i(TAG, "Incoming CallStyle controls realAnswer=${realAnswer != null} realDecline=${realDecline != null}")
-                Notification.CallStyle.forIncomingCall(person(context, source, title), decline, answer)
+                Notification.CallStyle.forIncomingCall(person(context, sbn, title), decline, answer)
             }
             WeChatCallPhase.ONGOING -> {
                 val endOrDismiss = hangUp ?: proxyIntent(
@@ -132,7 +132,7 @@ object WeChatCallNotificationBridge {
                     source.fullScreenIntent ?: source.contentIntent,
                 )
                 Log.i(TAG, "Ongoing CallStyle control realHangUp=${hangUp != null}")
-                Notification.CallStyle.forOngoingCall(person(context, source, title), endOrDismiss)
+                Notification.CallStyle.forOngoingCall(person(context, sbn, title), endOrDismiss)
             }
         }
 
@@ -216,7 +216,8 @@ object WeChatCallNotificationBridge {
         )
     }
 
-    private fun person(context: Context, source: Notification, fallbackName: String): Person {
+    private fun person(context: Context, sbn: StatusBarNotification, fallbackName: String): Person {
+        val source = sbn.notification
         val extras = source.extras
         val sourcePerson = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             extras?.getParcelable("android.callPerson", Person::class.java)
@@ -242,9 +243,31 @@ object WeChatCallNotificationBridge {
                 Log.w(TAG, "AVATAR source=$origin type=${if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) icon.type else -1} converted=${safe !== icon}")
                 safe
             } else null
-        }
+        } ?: cachedConversationAvatar(context, sbn.userId, builderName = sourcePerson?.name?.toString() ?: fallbackName)
         if (selected == null) Log.w(TAG, "AVATAR none") else builder.setIcon(selected)
         return builder.build()
+    }
+
+    private fun cachedConversationAvatar(context: Context, sourceUserId: Int, builderName: String): Icon? {
+        val normalizedName = builderName.trim()
+        if (normalizedName.isBlank() || normalizedName == "微信联系人") return null
+        val currentUserId = CurrentUserScope.id()
+        val normalizedUserId = UserIsolationPolicy.normalizeSourceUserId(sourceUserId, currentUserId)
+        val match = ConversationStore.allForUser(normalizedUserId)
+            .asSequence()
+            .filter { it.title.trim() == normalizedName }
+            .sortedByDescending { it.notificationPostTime }
+            .firstOrNull { it.displayLargeIcon(Prefs.isCircularAvatarEnabled(context)) != null }
+            ?: run {
+                Log.w(TAG, "AVATAR cacheMiss name=$normalizedName user=$normalizedUserId")
+                return null
+            }
+        val icon = match.displayLargeIcon(Prefs.isCircularAvatarEnabled(context)) ?: return null
+        // Cached foreign resource icons also need rebaking before reuse in CallStyle.
+        val safe = AvatarIconProcessor.circularize(context, icon)
+            ?: icon.takeUnless { Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && it.type == Icon.TYPE_RESOURCE }
+        Log.w(TAG, "AVATAR source=conversationCache name=$normalizedName user=$normalizedUserId converted=${safe != null && safe !== icon}")
+        return safe
     }
 
     @Suppress("DEPRECATION")

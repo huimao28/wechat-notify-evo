@@ -32,8 +32,8 @@ android {
         applicationId = "com.huimao.wechatnotifyevo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 57
-        versionName = "1.1.0-beta.27"
+        versionCode = 58
+        versionName = "1.1.0-beta.28"
     }
 
     signingConfigs {
