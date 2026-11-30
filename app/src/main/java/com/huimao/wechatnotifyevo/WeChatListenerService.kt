@@ -272,17 +272,25 @@ class WeChatListenerService : NotificationListenerService() {
             InMemoryDiagnostics.record(sourceUserId, DiagnosticStage.DISABLED)
             return
         }
-        // Let the complete CallStyle policy inspect every WeChat notification.
-        // Recent WeChat builds may expose only call extras, semantic actions or a
-        // VoIP channel, without CATEGORY_CALL or recognizable notification text.
-        // The previous outer text/category gate prevented those calls from ever
-        // reaching the bridge even though the bridge could identify them.
+        // Keep call-notification avatars too. Some WeChat versions move the
+        // ringing RemoteViews into notification id=40 before ordinary messages
+        // are observed, so capture any usable public large icon on the call path.
+        val callName = WeChatCallNotificationBridge.callerName(n)
+        val callAvatar = n.getLargeIcon()
+        if (callAvatar != null) {
+            CallerAvatarCache.put(this, sourceUserId, callName, callAvatar)
+        } else if (sbn.id == 40) {
+            ConversationStore.allForUser(sourceUserId)
+                .firstOrNull { it.title.trim() == callName.trim() }
+                ?.displayLargeIcon(Prefs.isCircularAvatarEnabled(this))
+                ?.let { cached ->
+                    AvatarIconProcessor.toCircularBitmap(this, cached)?.let {
+                        CallerAvatarCache.putBitmap(this, sourceUserId, callName, it)
+                    }
+                }
+        }
         if (WeChatCallNotificationBridge.mirrorIfSupported(this, sbn)) {
             mainHandler.removeCallbacks(delayedCallReconcile)
-            // One incoming WeChat call can publish both a low-priority "通话中"
-            // lifecycle card and a CATEGORY_CALL ringing card. Reconcile the full
-            // snapshot so the ringing card wins; otherwise the later lifecycle
-            // update incorrectly turns an unanswered call into an ongoing call.
             reconcileCurrentCalls(sbn)
             InMemoryDiagnostics.record(sourceUserId, DiagnosticStage.ONGOING)
             return

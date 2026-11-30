@@ -217,6 +217,14 @@ object WeChatCallNotificationBridge {
         )
     }
 
+    fun callerName(notification: Notification?): String {
+        val extras = notification?.extras ?: return "微信联系人"
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+            ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+        return extractCallerName(title, text)
+    }
+
     private fun extractCallerName(title: String, text: String): String {
         val body = text.trim()
         val suffixes = listOf(

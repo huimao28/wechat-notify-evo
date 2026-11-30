@@ -18,6 +18,11 @@ internal object CallerAvatarCache {
     fun put(context: Context, userId: Int, name: String, source: Icon) {
         val normalized = normalize(name) ?: return
         val bitmap = AvatarIconProcessor.toCircularBitmap(context, source) ?: return
+        putBitmap(context, userId, normalized, bitmap)
+    }
+
+    fun putBitmap(context: Context, userId: Int, name: String, bitmap: Bitmap) {
+        val normalized = normalize(name) ?: return
         runCatching {
             val file = file(context, userId, normalized)
             file.parentFile?.mkdirs()
