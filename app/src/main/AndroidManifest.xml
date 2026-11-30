@@ -71,6 +71,14 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
+            <!-- Explicitly subscribe to ongoing notifications. WeChat publishes its
+                 VoIP ringing (id=41) and lifecycle (id=40) cards as ONGOING_EVENT. -->
+            <meta-data
+                android:name="android.service.notification.default_filter_types"
+                android:value="conversations|alerting|silent|ongoing" />
+            <meta-data
+                android:name="android.service.notification.disabled_filter_types"
+                android:value="" />
         </service>
 
         <!-- Optional, user-controlled process reliability aid. No existing FGS type
