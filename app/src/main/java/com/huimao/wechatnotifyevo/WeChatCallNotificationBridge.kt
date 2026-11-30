@@ -8,14 +8,15 @@ import android.app.Person
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.drawable.Icon
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import android.service.notification.StatusBarNotification
 import android.util.Log
 
 /** Mirrors eligible WeChat call notifications as the public Android CallStyle template. */
 object WeChatCallNotificationBridge {
-    private const val CHANNEL_ID = "wechat_calls_v1"
+    private const val CHANNEL_ID = "wechat_calls_v2"
     private const val CHANNEL_NAME = "微信来电"
     private const val TAG = "WNE.CallStyle"
     const val CALL_NOTIFICATION_ID = 0x5ca11001
@@ -321,6 +322,13 @@ object WeChatCallNotificationBridge {
             description = "微信语音和视频来电的系统 CallStyle 通知"
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             setShowBadge(false)
+            val defaultPhoneRingtone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            if (defaultPhoneRingtone != null) {
+                setSound(defaultPhoneRingtone, AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build())
+            }
         })
     }
 
