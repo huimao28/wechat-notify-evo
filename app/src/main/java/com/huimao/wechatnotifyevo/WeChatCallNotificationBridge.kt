@@ -17,7 +17,8 @@ import android.util.Log
 
 /** Mirrors eligible WeChat call notifications as the public Android CallStyle template. */
 object WeChatCallNotificationBridge {
-    private const val CHANNEL_ID = "wechat_calls_v2"
+    private const val INCOMING_CHANNEL_ID = "wechat_calls_incoming_v3"
+    private const val ONGOING_CHANNEL_ID = "wechat_calls_ongoing_v1"
     private const val CHANNEL_NAME = "微信来电"
     private const val TAG = "WNE.CallStyle"
     const val CALL_NOTIFICATION_ID = 0x5ca11001
@@ -111,7 +112,7 @@ object WeChatCallNotificationBridge {
         Log.w(TAG, "DECISION key=${sbn.key} phase=${decision.phase} answerIndex=${decision.answerIndex} declineIndex=${decision.declineIndex} hangUpIndex=${decision.hangUpIndex}")
 
         fun actionIntent(index: Int?): PendingIntent? = index?.let { actions.getOrNull(it)?.actionIntent }
-        ensureChannel(context)
+        ensureChannel(context, decision.phase)
         val realAnswer = answerExtra ?: actionIntent(decision.answerIndex)
         val realDecline = declineExtra ?: actionIntent(decision.declineIndex)
         val hangUp = hangUpExtra ?: actionIntent(decision.hangUpIndex)
@@ -139,7 +140,8 @@ object WeChatCallNotificationBridge {
             }
         }
 
-        val builder = Notification.Builder(context, CHANNEL_ID)
+        val notificationChannelId = channelId(decision.phase)
+        val builder = Notification.Builder(context, notificationChannelId)
             .setSmallIcon(com.huimao.wechatnotifyevo.R.drawable.ic_stat_wechat)
             .setCategory(Notification.CATEGORY_CALL)
             .setStyle(style)
@@ -160,7 +162,7 @@ object WeChatCallNotificationBridge {
         }
         val posted = runCatching {
             val built = builder.build()
-            Log.w(TAG, "POST key=${sbn.key} id=$CALL_NOTIFICATION_ID phase=${decision.phase} channel=$CHANNEL_ID")
+            Log.w(TAG, "POST key=${sbn.key} id=$CALL_NOTIFICATION_ID phase=${decision.phase} channel=$notificationChannelId")
             WeChatCallForegroundService.publish(context, built)
         }.onFailure {
             Log.e(TAG, "POST_FAIL key=${sbn.key} error=${it.javaClass.simpleName}:${it.message}", it)
@@ -187,7 +189,7 @@ object WeChatCallNotificationBridge {
         runCatching {
             manager.notify(
                 DIAGNOSTIC_ID,
-                Notification.Builder(context, CHANNEL_ID)
+                Notification.Builder(context, ONGOING_CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_stat_wechat)
                     .setContentTitle("CallStyle 转换失败")
                     .setContentText(detail)
@@ -312,23 +314,32 @@ object WeChatCallNotificationBridge {
         }
     }
 
-    private fun ensureChannel(context: Context) {
+    private fun channelId(phase: WeChatCallPhase): String = when (phase) {
+        WeChatCallPhase.INCOMING -> INCOMING_CHANNEL_ID
+        WeChatCallPhase.ONGOING -> ONGOING_CHANNEL_ID
+    }
+
+    private fun ensureChannel(context: Context, phase: WeChatCallPhase) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+        val id = channelId(phase)
+        if (nm.getNotificationChannel(id) != null) return
+        val incoming = phase == WeChatCallPhase.INCOMING
         nm.createNotificationChannel(NotificationChannel(
-            CHANNEL_ID,
-            CHANNEL_NAME,
-            NotificationManager.IMPORTANCE_HIGH,
+            id,
+            if (incoming) CHANNEL_NAME else "$CHANNEL_NAME（通话中）",
+            if (incoming) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "微信语音和视频来电的系统 CallStyle 通知"
+            description = if (incoming) "微信语音和视频来电铃声" else "微信正在进行的通话状态"
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             setShowBadge(false)
-            val defaultPhoneRingtone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            if (defaultPhoneRingtone != null) {
-                setSound(defaultPhoneRingtone, AudioAttributes.Builder()
+            if (incoming) {
+                val ringtone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                if (ringtone != null) setSound(ringtone, AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build())
+            } else {
+                setSound(null, null)
             }
         })
     }
