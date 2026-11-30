@@ -199,13 +199,14 @@ object WeChatCallNotificationBridge {
         action: String,
         sourceContentIntent: PendingIntent?,
     ): PendingIntent {
-        val intent = Intent(context, WeChatCallProxyReceiver::class.java).apply {
+        val intent = Intent(context, WeChatCallActionActivity::class.java).apply {
             this.action = action
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(WeChatCallProxyReceiver.EXTRA_NOTIFICATION_KEY, sbn.key)
-            putExtra(WeChatCallProxyReceiver.EXTRA_SOURCE_CONTENT_INTENT, sourceContentIntent)
+            putExtra(WeChatCallActionActivity.EXTRA_SOURCE_CONTENT_INTENT, sourceContentIntent)
         }
         val requestCode = 31 * notificationId(sbn.key) + action.hashCode()
-        return PendingIntent.getBroadcast(
+        return PendingIntent.getActivity(
             context,
             requestCode,
             intent,

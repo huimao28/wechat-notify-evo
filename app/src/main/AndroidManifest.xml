@@ -61,6 +61,15 @@
             android:exported="true"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
 
+        <!-- User-visible trampoline: notification action -> foreground activity ->
+             WeChat's own call PendingIntent, avoiding background-launch blocking. -->
+        <activity
+            android:name=".WeChatCallActionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+
         <!-- The system binds this service once notification access is granted.
              exported=true follows the working reference (QQ-Notify-Evolution). -->
         <service
