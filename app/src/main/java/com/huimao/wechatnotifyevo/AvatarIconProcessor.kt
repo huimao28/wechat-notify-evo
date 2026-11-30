@@ -22,6 +22,21 @@ internal object AvatarIconProcessor {
     private const val MAX_SOURCE_DIMENSION = 8192
     private const val MAX_SOURCE_PIXELS = 16_777_216L
 
+    /** Returns a bounded bitmap suitable for persistence or cross-package reuse. */
+    fun toCircularBitmap(context: Context, source: Icon): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        return try {
+            val drawable = when (source.type) {
+                Icon.TYPE_BITMAP, Icon.TYPE_ADAPTIVE_BITMAP, Icon.TYPE_RESOURCE -> source.loadDrawable(context)
+                else -> null
+            } ?: return null
+            renderCircular(drawable)
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Avatar bitmap conversion failed", error)
+            null
+        }
+    }
+
     /** Returns null on any unsupported or unsafe source so callers can retain the original Icon. */
     fun circularize(context: Context, source: Icon): Icon? {
         // Icon type/data inspection only became public in API 28. On older systems

@@ -363,6 +363,7 @@ class WeChatListenerService : NotificationListenerService() {
         // drop the avatar to the app icon on exactly those messages.
         n.getLargeIcon()?.let {
             conv.updateLargeIcon(this, it, Prefs.isCircularAvatarEnabled(this))
+            CallerAvatarCache.put(this, sourceUserId, title, it)
         }
         conv.contentIntent = n.contentIntent
         captureBridgeActions(n, conv)

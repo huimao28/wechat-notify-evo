@@ -276,16 +276,20 @@ object WeChatCallNotificationBridge {
             .filter { it.title.trim() == normalizedName }
             .sortedByDescending { it.notificationPostTime }
             .firstOrNull { it.displayLargeIcon(Prefs.isCircularAvatarEnabled(context)) != null }
-            ?: run {
-                Log.w(TAG, "AVATAR cacheMiss name=$normalizedName user=$normalizedUserId")
-                return null
+        if (match != null) {
+            val icon = match.displayLargeIcon(Prefs.isCircularAvatarEnabled(context))
+            if (icon != null) {
+                val safe = AvatarIconProcessor.circularize(context, icon)
+                    ?: icon.takeUnless { Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && it.type == Icon.TYPE_RESOURCE }
+                if (safe != null) {
+                    Log.w(TAG, "AVATAR source=conversationCache name=$normalizedName user=$normalizedUserId converted=${safe !== icon}")
+                    return safe
+                }
             }
-        val icon = match.displayLargeIcon(Prefs.isCircularAvatarEnabled(context)) ?: return null
-        // Cached foreign resource icons also need rebaking before reuse in CallStyle.
-        val safe = AvatarIconProcessor.circularize(context, icon)
-            ?: icon.takeUnless { Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && it.type == Icon.TYPE_RESOURCE }
-        Log.w(TAG, "AVATAR source=conversationCache name=$normalizedName user=$normalizedUserId converted=${safe != null && safe !== icon}")
-        return safe
+        }
+        val persisted = CallerAvatarCache.get(context, normalizedUserId, normalizedName)
+        Log.w(TAG, "AVATAR source=${if (persisted != null) "diskCache" else "cacheMiss"} name=$normalizedName user=$normalizedUserId")
+        return persisted
     }
 
     @Suppress("DEPRECATION")
