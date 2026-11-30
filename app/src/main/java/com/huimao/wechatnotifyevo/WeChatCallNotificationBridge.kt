@@ -75,6 +75,7 @@ object WeChatCallNotificationBridge {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
             ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+        val callerName = extractCallerName(title, text)
         val answerExtra = extras.pendingIntent("android.answerIntent")
         val declineExtra = extras.pendingIntent("android.declineIntent")
         val hangUpExtra = extras.pendingIntent("android.hangUpIntent")
@@ -122,7 +123,7 @@ object WeChatCallNotificationBridge {
                     context, sbn, WeChatCallProxyReceiver.ACTION_DISMISS_MIRROR, callUiIntent
                 )
                 Log.i(TAG, "Incoming CallStyle controls realAnswer=${realAnswer != null} realDecline=${realDecline != null}")
-                Notification.CallStyle.forIncomingCall(person(context, sbn, title), decline, answer)
+                Notification.CallStyle.forIncomingCall(person(context, sbn, callerName), decline, answer)
             }
             WeChatCallPhase.ONGOING -> {
                 val endOrDismiss = hangUp ?: proxyIntent(
@@ -132,7 +133,7 @@ object WeChatCallNotificationBridge {
                     source.fullScreenIntent ?: source.contentIntent,
                 )
                 Log.i(TAG, "Ongoing CallStyle control realHangUp=${hangUp != null}")
-                Notification.CallStyle.forOngoingCall(person(context, sbn, title), endOrDismiss)
+                Notification.CallStyle.forOngoingCall(person(context, sbn, callerName), endOrDismiss)
             }
         }
 
@@ -140,7 +141,7 @@ object WeChatCallNotificationBridge {
             .setSmallIcon(com.huimao.wechatnotifyevo.R.drawable.ic_stat_wechat)
             .setCategory(Notification.CATEGORY_CALL)
             .setStyle(style)
-            .setContentTitle(title.ifBlank { "微信通话" })
+            .setContentTitle(if (decision.phase == WeChatCallPhase.INCOMING) "${callerName}来电" else callerName)
             .setContentText(text)
             .setContentIntent(source.fullScreenIntent ?: source.contentIntent)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -214,6 +215,23 @@ object WeChatCallNotificationBridge {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+    }
+
+    private fun extractCallerName(title: String, text: String): String {
+        val body = text.trim()
+        val suffixes = listOf(
+            "邀请你语音通话", "邀请你视频通话", "邀请您语音通话", "邀请您视频通话",
+            "语音来电", "视频来电", "正在呼叫", "通话中",
+        )
+        suffixes.firstOrNull { body.endsWith(it) }?.let { suffix ->
+            body.removeSuffix(suffix).trim().trimEnd('：', ':', '-', '—').trim()
+                .takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return title.trim()
+            .takeUnless { it.isBlank() || it.equals("WeChat", true) || it == "微信" }
+            ?: body.substringBefore("邀请你").substringBefore("邀请您").trim()
+                .takeIf { it.isNotBlank() }
+            ?: "微信联系人"
     }
 
     private fun person(context: Context, sbn: StatusBarNotification, fallbackName: String): Person {
