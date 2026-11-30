@@ -272,6 +272,10 @@ class WeChatListenerService : NotificationListenerService() {
             InMemoryDiagnostics.record(sourceUserId, DiagnosticStage.DISABLED)
             return
         }
+        if (!Prefs.isCallStyleEnabled(this)) {
+            WeChatCallNotificationBridge.cancel(this, sbn.key)
+            return
+        }
         // Keep call-notification avatars too. Some WeChat versions move the
         // ringing RemoteViews into notification id=40 before ordinary messages
         // are observed, so capture any usable public large icon on the call path.

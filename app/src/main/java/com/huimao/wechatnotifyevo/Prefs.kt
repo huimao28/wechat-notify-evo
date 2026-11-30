@@ -12,6 +12,7 @@ object Prefs {
     private const val KEY_ICON = "icon_choice"
     private const val KEY_CIRCULAR_AVATAR = "circular_avatar_compat"
     private const val KEY_ANDROID_AUTO_COMPAT_ACTIONS = "android_auto_compat_actions"
+    private const val KEY_CALL_STYLE = "call_style_enabled"
 
     // Keep these legacy keys for upgrades and for the already-verified runtime path.
     private const val KEY_BUBBLE = "bubble_enabled"
@@ -37,6 +38,12 @@ object Prefs {
     fun isReplyEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_REPLY, true)
     fun setReplyEnabled(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_REPLY, value).apply()
+    }
+
+    fun isCallStyleEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_CALL_STYLE, true)
+    fun setCallStyleEnabled(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CALL_STYLE, value).apply()
+        if (!value) WeChatCallNotificationBridge.cancelAll(context)
     }
 
     fun isAndroidAutoCompatActionsEnabled(context: Context): Boolean =

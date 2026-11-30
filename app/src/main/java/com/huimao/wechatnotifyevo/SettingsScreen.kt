@@ -69,6 +69,7 @@ private data class SettingsUiState(
     val postGranted: Boolean,
     val showPostPermission: Boolean,
     val enabled: Boolean,
+    val callStyleEnabled: Boolean,
     val replyEnabled: Boolean,
     val androidAutoCompatActionsEnabled: Boolean,
     val groupEnabled: Boolean,
@@ -85,6 +86,7 @@ private data class SettingsActions(
     val openListenerSettings: () -> Unit = {},
     val requestPostPermission: () -> Unit = {},
     val setEnabled: (Boolean) -> Unit = {},
+    val setCallStyleEnabled: (Boolean) -> Unit = {},
     val setReplyEnabled: (Boolean) -> Unit = {},
     val setAndroidAutoCompatActionsEnabled: (Boolean) -> Unit = {},
     val setGroupEnabled: (Boolean) -> Unit = {},
@@ -112,6 +114,7 @@ fun SettingsRoute(
     var listenerGranted by remember { mutableStateOf(false) }
     var postGranted by remember { mutableStateOf(false) }
     var enabled by remember { mutableStateOf(Prefs.isEnabled(context)) }
+    var callStyleEnabled by remember { mutableStateOf(Prefs.isCallStyleEnabled(context)) }
     var replyEnabled by remember { mutableStateOf(Prefs.isReplyEnabled(context)) }
     var androidAutoCompatActionsEnabled by remember {
         mutableStateOf(Prefs.isAndroidAutoCompatActionsEnabled(context))
@@ -165,6 +168,7 @@ fun SettingsRoute(
         postGranted = postGranted,
         showPostPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
         enabled = enabled,
+        callStyleEnabled = callStyleEnabled,
         replyEnabled = replyEnabled,
         androidAutoCompatActionsEnabled = androidAutoCompatActionsEnabled,
         groupEnabled = groupEnabled,
@@ -183,6 +187,10 @@ fun SettingsRoute(
             enabled = it
             Prefs.setEnabled(context, it)
             if (!it) WeChatListenerService.cancelAll(context)
+        },
+        setCallStyleEnabled = {
+            callStyleEnabled = it
+            Prefs.setCallStyleEnabled(context, it)
         },
         setReplyEnabled = { replyEnabled = it; Prefs.setReplyEnabled(context, it); repostConversations() },
         setAndroidAutoCompatActionsEnabled = {
@@ -378,6 +386,13 @@ private fun PermissionsSection(state: SettingsUiState, actions: SettingsActions)
 private fun CoreSection(state: SettingsUiState, actions: SettingsActions) {
     SectionCard("核心功能") {
         SwitchItem("总开关", "关闭后不再进化新通知，并清除已有进化版通知", state.enabled, actions.setEnabled)
+        HorizontalDivider()
+        SwitchItem(
+            "通话 CallStyle",
+            "默认开启。为微信语音/视频通话显示系统 CallStyle；关闭后仅保留微信原生通话通知。",
+            state.callStyleEnabled,
+            actions.setCallStyleEnabled,
+        )
         HorizontalDivider()
         SwitchItem("直接回复", "依赖微信在原通知中提供回复入口；兼容模拟回复也受此开关控制", state.replyEnabled, actions.setReplyEnabled)
         HorizontalDivider()
