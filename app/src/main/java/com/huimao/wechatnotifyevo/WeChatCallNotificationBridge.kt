@@ -151,7 +151,10 @@ object WeChatCallNotificationBridge {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setOnlyAlertOnce(decision.phase == WeChatCallPhase.ONGOING)
-            .setWhen(sbn.postTime)
+            .setWhen(if (decision.phase == WeChatCallPhase.ONGOING) {
+                source.`when`.takeIf { it > 0L } ?: sbn.postTime
+            } else sbn.postTime)
+            .setUsesChronometer(decision.phase == WeChatCallPhase.ONGOING)
             .setShowWhen(true)
         // Do not request USE_FULL_SCREEN_INTENT on behalf of WeChat. CallStyle still
         // receives system call ranking/heads-up treatment, while WeChat keeps the
