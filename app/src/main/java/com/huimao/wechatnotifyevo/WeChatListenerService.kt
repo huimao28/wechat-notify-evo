@@ -373,8 +373,8 @@ class WeChatListenerService : NotificationListenerService() {
                 }
         }
         if (WeChatCallPolicy.looksLikeCallText(
-                "${n.extras?.getCharSequence(Notification.EXTRA_TITLE).orEmpty()} " +
-                    n.extras?.getCharSequence(Notification.EXTRA_TEXT).orEmpty()
+                "${n.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()} " +
+                    n.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
             ) || n.category == Notification.CATEGORY_CALL || sbn.id == 40 || sbn.id == 41
         ) {
             reconcileCurrentCalls(sbn)
