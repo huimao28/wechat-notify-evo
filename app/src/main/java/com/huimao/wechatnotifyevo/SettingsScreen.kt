@@ -71,7 +71,7 @@ private data class SettingsUiState(
     val enabled: Boolean,
     val callStyleEnabled: Boolean,
     val replyEnabled: Boolean,
-    val androidAutoCompatActionsEnabled: Boolean,
+    val androidAutoCompatMode: String,
     val groupEnabled: Boolean,
     val keepAliveEnabled: Boolean,
     val directChatEnabled: Boolean,
@@ -88,7 +88,7 @@ private data class SettingsActions(
     val setEnabled: (Boolean) -> Unit = {},
     val setCallStyleEnabled: (Boolean) -> Unit = {},
     val setReplyEnabled: (Boolean) -> Unit = {},
-    val setAndroidAutoCompatActionsEnabled: (Boolean) -> Unit = {},
+    val setAndroidAutoCompatMode: (String) -> Unit = {},
     val setGroupEnabled: (Boolean) -> Unit = {},
     val setKeepAliveEnabled: (Boolean) -> Unit = {},
     val openBatteryOptimization: () -> Unit = {},
@@ -116,9 +116,7 @@ fun SettingsRoute(
     var enabled by remember { mutableStateOf(Prefs.isEnabled(context)) }
     var callStyleEnabled by remember { mutableStateOf(Prefs.isCallStyleEnabled(context)) }
     var replyEnabled by remember { mutableStateOf(Prefs.isReplyEnabled(context)) }
-    var androidAutoCompatActionsEnabled by remember {
-        mutableStateOf(Prefs.isAndroidAutoCompatActionsEnabled(context))
-    }
+    var androidAutoCompatMode by remember { mutableStateOf(Prefs.androidAutoCompatMode(context)) }
     var groupEnabled by remember { mutableStateOf(Prefs.isGroupEnabled(context)) }
     var keepAliveEnabled by remember { mutableStateOf(Prefs.isKeepAliveEnabled(context)) }
     var iconChoice by remember { mutableStateOf(Prefs.iconChoice(context)) }
@@ -170,7 +168,7 @@ fun SettingsRoute(
         enabled = enabled,
         callStyleEnabled = callStyleEnabled,
         replyEnabled = replyEnabled,
-        androidAutoCompatActionsEnabled = androidAutoCompatActionsEnabled,
+        androidAutoCompatMode = androidAutoCompatMode,
         groupEnabled = groupEnabled,
         keepAliveEnabled = keepAliveEnabled,
         directChatEnabled = directChatEnabled,
@@ -193,9 +191,13 @@ fun SettingsRoute(
             Prefs.setCallStyleEnabled(context, it)
         },
         setReplyEnabled = { replyEnabled = it; Prefs.setReplyEnabled(context, it); repostConversations() },
-        setAndroidAutoCompatActionsEnabled = {
-            androidAutoCompatActionsEnabled = it
-            Prefs.setAndroidAutoCompatActionsEnabled(context, it)
+        setAndroidAutoCompatMode = { mode ->
+            androidAutoCompatMode = mode
+            Prefs.setAndroidAutoCompatMode(context, mode)
+            if (mode == Prefs.ANDROID_AUTO_MODE_AUTO) {
+                AndroidAutoCompatAutoPolicy.simulatedActionsEnabled(AndroidAutoConnectionStateStore.current().type)
+                    ?.let { Prefs.setAndroidAutoCompatAutoEffective(context, it) }
+            }
             repostConversations()
         },
         setGroupEnabled = { groupEnabled = it; Prefs.setGroupEnabled(context, it) },
@@ -396,12 +398,26 @@ private fun CoreSection(state: SettingsUiState, actions: SettingsActions) {
         HorizontalDivider()
         SwitchItem("直接回复", "依赖微信在原通知中提供回复入口；兼容模拟回复也受此开关控制", state.replyEnabled, actions.setReplyEnabled)
         HorizontalDivider()
-        SwitchItem(
+        Text(
             "Android Auto 兼容动作（模拟）",
-            "默认关闭，仅补齐车机展示要求。模拟已读只清除 WNE 本地进化通知、会话和 shortcut；模拟回复仅在本地通知显示“未发送微信”，不会发送到微信。",
-            state.androidAutoCompatActionsEnabled,
-            actions.setAndroidAutoCompatActionsEnabled,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
+        IconRadioItem(
+            "自动",
+            "连接 Android Auto / Automotive 时开启，断开时关闭（默认）",
+            state.androidAutoCompatMode == Prefs.ANDROID_AUTO_MODE_AUTO,
+        ) { actions.setAndroidAutoCompatMode(Prefs.ANDROID_AUTO_MODE_AUTO) }
+        IconRadioItem(
+            "开启",
+            "始终提供模拟回复与模拟已读，不随车机连接状态改变",
+            state.androidAutoCompatMode == Prefs.ANDROID_AUTO_MODE_ON,
+        ) { actions.setAndroidAutoCompatMode(Prefs.ANDROID_AUTO_MODE_ON) }
+        IconRadioItem(
+            "关闭",
+            "始终关闭模拟动作，只使用微信通知公开的真实操作",
+            state.androidAutoCompatMode == Prefs.ANDROID_AUTO_MODE_OFF,
+        ) { actions.setAndroidAutoCompatMode(Prefs.ANDROID_AUTO_MODE_OFF) }
         HorizontalDivider()
         SwitchItem("群聊进化", "关闭后群聊通知保持原样", state.groupEnabled, actions.setGroupEnabled)
         Text(
@@ -747,7 +763,7 @@ private val previewState = SettingsUiState(
     enabled = true,
     callStyleEnabled = true,
     replyEnabled = true,
-    androidAutoCompatActionsEnabled = false,
+    androidAutoCompatMode = Prefs.ANDROID_AUTO_MODE_AUTO,
     groupEnabled = true,
     keepAliveEnabled = false,
     directChatEnabled = false,

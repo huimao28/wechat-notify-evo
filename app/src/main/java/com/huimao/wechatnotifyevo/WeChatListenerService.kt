@@ -31,13 +31,14 @@ class WeChatListenerService : NotificationListenerService() {
     private val androidAutoRefresh = Runnable { reconcileNotifications(this) }
     private val androidAutoObserver = Observer<Int> { rawType ->
         val type = AndroidAutoConnectionMonitor.mapConnectionType(rawType)
+        AndroidAutoConnectionStateStore.update(type)
+        if (Prefs.androidAutoCompatMode(this) != Prefs.ANDROID_AUTO_MODE_AUTO) return@Observer
         val enabled = AndroidAutoCompatAutoPolicy.simulatedActionsEnabled(type) ?: return@Observer
         if (androidAutoLastApplied == enabled &&
             Prefs.isAndroidAutoCompatActionsEnabled(this) == enabled) return@Observer
         androidAutoLastApplied = enabled
-        AndroidAutoConnectionStateStore.update(type)
         if (Prefs.isAndroidAutoCompatActionsEnabled(this) != enabled) {
-            Prefs.setAndroidAutoCompatActionsEnabled(this, enabled)
+            Prefs.setAndroidAutoCompatAutoEffective(this, enabled)
             mainHandler.removeCallbacks(androidAutoRefresh)
             mainHandler.postDelayed(androidAutoRefresh, ANDROID_AUTO_REFRESH_DEBOUNCE_MS)
             Log.i(TAG, "Android Auto auto-toggle simulated actions enabled=$enabled rawType=$rawType")

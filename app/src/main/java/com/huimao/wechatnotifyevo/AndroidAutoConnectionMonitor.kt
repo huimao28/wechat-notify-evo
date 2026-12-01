@@ -23,6 +23,12 @@ object AndroidAutoCompatAutoPolicy {
         AndroidAutoConnectionType.NOT_CONNECTED -> false
         AndroidAutoConnectionType.UNKNOWN -> null
     }
+
+    fun effectiveEnabled(mode: String, type: AndroidAutoConnectionType, autoValue: Boolean): Boolean = when (mode) {
+        Prefs.ANDROID_AUTO_MODE_ON -> true
+        Prefs.ANDROID_AUTO_MODE_OFF -> false
+        else -> simulatedActionsEnabled(type) ?: autoValue
+    }
 }
 
 data class AndroidAutoConnectionState(

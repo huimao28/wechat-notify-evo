@@ -12,6 +12,7 @@ object Prefs {
     private const val KEY_ICON = "icon_choice"
     private const val KEY_CIRCULAR_AVATAR = "circular_avatar_compat"
     private const val KEY_ANDROID_AUTO_COMPAT_ACTIONS = "android_auto_compat_actions"
+    private const val KEY_ANDROID_AUTO_COMPAT_MODE = "android_auto_compat_mode"
     private const val KEY_CALL_STYLE = "call_style_enabled"
 
     // Keep these legacy keys for upgrades and for the already-verified runtime path.
@@ -46,10 +47,33 @@ object Prefs {
         if (!value) WeChatCallNotificationBridge.cancelAll(context)
     }
 
-    fun isAndroidAutoCompatActionsEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_ANDROID_AUTO_COMPAT_ACTIONS, false)
+    const val ANDROID_AUTO_MODE_AUTO = "auto"
+    const val ANDROID_AUTO_MODE_ON = "on"
+    const val ANDROID_AUTO_MODE_OFF = "off"
 
-    fun setAndroidAutoCompatActionsEnabled(context: Context, value: Boolean) {
+    fun androidAutoCompatMode(context: Context): String =
+        prefs(context).getString(KEY_ANDROID_AUTO_COMPAT_MODE, ANDROID_AUTO_MODE_AUTO)
+            ?.takeIf { it == ANDROID_AUTO_MODE_AUTO || it == ANDROID_AUTO_MODE_ON || it == ANDROID_AUTO_MODE_OFF }
+            ?: ANDROID_AUTO_MODE_AUTO
+
+    fun setAndroidAutoCompatMode(context: Context, mode: String) {
+        require(mode == ANDROID_AUTO_MODE_AUTO || mode == ANDROID_AUTO_MODE_ON || mode == ANDROID_AUTO_MODE_OFF)
+        val editor = prefs(context).edit().putString(KEY_ANDROID_AUTO_COMPAT_MODE, mode)
+        when (mode) {
+            ANDROID_AUTO_MODE_ON -> editor.putBoolean(KEY_ANDROID_AUTO_COMPAT_ACTIONS, true)
+            ANDROID_AUTO_MODE_OFF -> editor.putBoolean(KEY_ANDROID_AUTO_COMPAT_ACTIONS, false)
+        }
+        editor.apply()
+    }
+
+    fun isAndroidAutoCompatActionsEnabled(context: Context): Boolean = when (androidAutoCompatMode(context)) {
+        ANDROID_AUTO_MODE_ON -> true
+        ANDROID_AUTO_MODE_OFF -> false
+        else -> prefs(context).getBoolean(KEY_ANDROID_AUTO_COMPAT_ACTIONS, false)
+    }
+
+    /** Internal effective value written only by automatic CarConnection updates. */
+    fun setAndroidAutoCompatAutoEffective(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_ANDROID_AUTO_COMPAT_ACTIONS, value).apply()
     }
 
