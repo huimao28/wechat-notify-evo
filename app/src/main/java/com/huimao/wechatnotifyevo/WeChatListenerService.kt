@@ -8,6 +8,8 @@ import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import androidx.lifecycle.Observer
+import androidx.car.app.connection.CarConnection
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -23,6 +25,19 @@ class WeChatListenerService : NotificationListenerService() {
     private val ownRemovals = linkedSetOf<Triple<Int, String, Long>>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val delayedCallReconcile = Runnable { reconcileCurrentCalls() }
+    private val androidAutoObserver = Observer<Int> { rawType ->
+        val connected = rawType == CarConnection.CONNECTION_TYPE_NATIVE ||
+            rawType == CarConnection.CONNECTION_TYPE_PROJECTION
+        val disconnected = rawType == CarConnection.CONNECTION_TYPE_NOT_CONNECTED
+        if (connected || disconnected) {
+            val enabled = connected
+            if (Prefs.isAndroidAutoCompatActionsEnabled(this) != enabled) {
+                Prefs.setAndroidAutoCompatActionsEnabled(this, enabled)
+                mainHandler.post { reconcileNotifications(this) }
+                Log.i(TAG, "Android Auto auto-toggle simulated actions enabled=$enabled")
+            }
+        }
+    }
 
     private fun scheduleCallReconcile() {
         mainHandler.removeCallbacks(delayedCallReconcile)
@@ -235,6 +250,7 @@ class WeChatListenerService : NotificationListenerService() {
         ConversationShortcuts.removeAll(this, staleUsers)
         ConversationShortcuts.pruneOrphans(this)
         reconcileNotifications(this)
+        startAndroidAutoMonitoring()
         // An app update can reconnect the listener while a WeChat call notification
         // is already active; Android does not replay onNotificationPosted in that case.
         // Reconcile the current snapshot so an ongoing ringing call still gets CallStyle.
@@ -244,7 +260,24 @@ class WeChatListenerService : NotificationListenerService() {
         KeepAliveCoordinator.restoreIfEnabled(this)
     }
 
+    private fun startAndroidAutoMonitoring() {
+        runCatching {
+            CarConnection(applicationContext).type.observeForever(androidAutoObserver)
+        }.onFailure {
+            Log.w(TAG, "Android Auto monitoring unavailable: ${it.javaClass.simpleName}")
+        }
+    }
+
+    private fun stopAndroidAutoMonitoring() {
+        runCatching {
+            CarConnection(applicationContext).type.removeObserver(androidAutoObserver)
+        }.onFailure {
+            Log.w(TAG, "Android Auto monitoring stop failed: ${it.javaClass.simpleName}")
+        }
+    }
+
     override fun onListenerDisconnected() {
+        stopAndroidAutoMonitoring()
         listenerConnected.set(false)
         if (liveInstance === this) liveInstance = null
         // Missed updates make every captured snapshot untrustworthy.
@@ -255,6 +288,7 @@ class WeChatListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        stopAndroidAutoMonitoring()
         mainHandler.removeCallbacks(delayedCallReconcile)
         listenerConnected.set(false)
         if (liveInstance === this) liveInstance = null
