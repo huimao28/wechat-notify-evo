@@ -25,7 +25,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class WeChatListenerService : NotificationListenerService() {
     private val ownRemovals = linkedSetOf<Triple<Int, String, Long>>()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val delayedCallReconcile = Runnable { reconcileCurrentCalls() }
+    private var callSessionState = WeChatCallSessionState()
+    private val delayedCallReconcile = Runnable { reconcileCurrentCalls(finalizeMissing = true) }
     private var androidAutoLiveData: LiveData<Int>? = null
     private var androidAutoLastApplied: Boolean? = null
     private val androidAutoRefresh = Runnable { reconcileNotifications(this) }
@@ -220,32 +221,63 @@ class WeChatListenerService : NotificationListenerService() {
         }
     }
 
-    private fun reconcileCurrentCalls(extra: StatusBarNotification? = null): Int {
+    private fun reconcileCurrentCalls(
+        extra: StatusBarNotification? = null,
+        finalizeMissing: Boolean = false,
+    ): Int {
         val snapshot = runCatching { activeNotifications?.toList().orEmpty() }
             .getOrDefault(emptyList())
             .filter { it.packageName == WECHAT_PACKAGE }
             .toMutableList()
         if (extra != null && snapshot.none { it.key == extra.key }) snapshot += extra
 
-        // WeChat exposes one logical call as two notifications. Always prefer the
-        // category=call ringing card (observed id=41); only when it is absent use
-        // the low-priority "通话中" lifecycle card (observed id=40).
         val ringing = snapshot.firstOrNull { it.notification.category == Notification.CATEGORY_CALL }
         val ongoing = snapshot.firstOrNull { item ->
             val text = item.notification.extras
                 ?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
             text.contains("通话中")
         }
-        val selected = ringing ?: ongoing
-        if (selected == null) {
-            WeChatCallNotificationBridge.cancel(this)
+        val selected = when {
+            callSessionState.phase == WeChatCallSessionPhase.ONGOING && ongoing != null -> ongoing
+            ringing != null -> ringing
+            else -> ongoing
+        }
+        val caller = selected?.notification?.let(WeChatCallNotificationBridge::callerName).orEmpty()
+        val signature = listOfNotNull(ringing?.key, ongoing?.key, selected?.notification?.channelId).joinToString("|")
+        val transition = WeChatCallSessionMachine.update(
+            current = callSessionState,
+            hasRinging = ringing != null,
+            hasOngoing = ongoing != null,
+            callerName = caller,
+            sourceSignature = signature,
+            ongoingPostTimeMillis = ongoing?.postTime,
+            nowMillis = System.currentTimeMillis(),
+        )
+        callSessionState = transition.state
+
+        if (callSessionState.phase == WeChatCallSessionPhase.ENDING) {
+            if (finalizeMissing) {
+                val finished = WeChatCallSessionMachine.finishEnding(callSessionState)
+                callSessionState = finished.state
+                if (finished.shouldCancel) WeChatCallNotificationBridge.cancel(this)
+            } else {
+                scheduleCallReconcile()
+            }
             return snapshot.size
         }
-        // Publish a CallStyle companion while preserving WeChat's authoritative
-        // notification. Some OEM SystemUI implementations do not grant a mirrored
-        // third-party CallStyle the same full-screen/lock-screen treatment, so
-        // cancelling the source notification can remove the only reliable call UI.
-        WeChatCallNotificationBridge.mirrorIfSupported(this, selected)
+        mainHandler.removeCallbacks(delayedCallReconcile)
+        if (selected != null && transition.shouldPublish) {
+            val phase = if (callSessionState.phase == WeChatCallSessionPhase.ONGOING) {
+                WeChatCallPhase.ONGOING
+            } else WeChatCallPhase.INCOMING
+            WeChatCallNotificationBridge.mirrorIfSupported(
+                this,
+                selected,
+                forcedPhase = phase,
+                forcedCallerName = callSessionState.callerName,
+                ongoingSinceMillis = callSessionState.ongoingSinceMillis,
+            )
+        }
         return snapshot.size
     }
 
@@ -294,6 +326,7 @@ class WeChatListenerService : NotificationListenerService() {
         if (liveInstance === this) liveInstance = null
         // Missed updates make every captured snapshot untrustworthy.
         ownRemovals.clear()
+        callSessionState = WeChatCallSessionState()
         ManualConversationLearning.cancelPending()
         cancelAll(this)
         super.onListenerDisconnected()
@@ -339,8 +372,11 @@ class WeChatListenerService : NotificationListenerService() {
                     }
                 }
         }
-        if (WeChatCallNotificationBridge.mirrorIfSupported(this, sbn)) {
-            mainHandler.removeCallbacks(delayedCallReconcile)
+        if (WeChatCallPolicy.looksLikeCallText(
+                "${n.extras?.getCharSequence(Notification.EXTRA_TITLE).orEmpty()} " +
+                    n.extras?.getCharSequence(Notification.EXTRA_TEXT).orEmpty()
+            ) || n.category == Notification.CATEGORY_CALL || sbn.id == 40 || sbn.id == 41
+        ) {
             reconcileCurrentCalls(sbn)
             InMemoryDiagnostics.record(sourceUserId, DiagnosticStage.ONGOING)
             return

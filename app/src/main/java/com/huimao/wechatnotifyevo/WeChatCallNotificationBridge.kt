@@ -39,13 +39,21 @@ object WeChatCallNotificationBridge {
     }
 
     @Suppress("DEPRECATION")
-    fun mirrorIfSupported(context: Context, sbn: StatusBarNotification): Boolean {
+    fun mirrorIfSupported(
+        context: Context,
+        sbn: StatusBarNotification,
+        forcedPhase: WeChatCallPhase? = null,
+        forcedCallerName: String? = null,
+        ongoingSinceMillis: Long? = null,
+    ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             Log.w(TAG, "SKIP unsupportedSdk sdk=${Build.VERSION.SDK_INT} key=${sbn.key}")
             return false
         }
         Log.w(TAG, "ENTER key=${sbn.key} id=${sbn.id} user=${sbn.userId}")
-        val result = runCatching { mirrorInternal(context, sbn) }
+        val result = runCatching {
+            mirrorInternal(context, sbn, forcedPhase, forcedCallerName, ongoingSinceMillis)
+        }
             .onFailure { error ->
                 Log.e(TAG, "FAIL key=${sbn.key} error=${error.javaClass.simpleName}:${error.message}", error)
                 publishDiagnostic(context, sbn.key, error)
@@ -56,7 +64,13 @@ object WeChatCallNotificationBridge {
     }
 
     @Suppress("DEPRECATION")
-    private fun mirrorInternal(context: Context, sbn: StatusBarNotification): Boolean {
+    private fun mirrorInternal(
+        context: Context,
+        sbn: StatusBarNotification,
+        forcedPhase: WeChatCallPhase?,
+        forcedCallerName: String?,
+        ongoingSinceMillis: Long?,
+    ): Boolean {
         val source = sbn.notification ?: run {
             Log.w(TAG, "SKIP noNotification key=${sbn.key}")
             return false
@@ -78,7 +92,7 @@ object WeChatCallNotificationBridge {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
             ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
-        val callerName = extractCallerName(title, text)
+        val callerName = forcedCallerName?.takeIf { it.isNotBlank() } ?: extractCallerName(title, text)
         val answerExtra = extras.pendingIntent("android.answerIntent")
         val declineExtra = extras.pendingIntent("android.declineIntent")
         val hangUpExtra = extras.pendingIntent("android.hangUpIntent")
@@ -95,7 +109,7 @@ object WeChatCallNotificationBridge {
                 "content=${source.contentIntent != null} titleLen=${title.length} textLen=${text.length} " +
                 "actions=${candidates.joinToString { "${it.index}:${it.label}/${it.semanticAction}/${it.hasIntent}" }}"
         )
-        val decision = WeChatCallPolicy.decide(
+        val detectedDecision = WeChatCallPolicy.decide(
             categoryCall = categoryCall,
             callStyleTemplate = callStyleTemplate,
             hasAnswerExtra = answerExtra != null,
@@ -109,6 +123,7 @@ object WeChatCallNotificationBridge {
             Log.w(TAG, "SKIP policyRejected key=${sbn.key}")
             return false
         }
+        val decision = forcedPhase?.let { phase -> detectedDecision.copy(phase = phase) } ?: detectedDecision
         Log.w(TAG, "DECISION key=${sbn.key} phase=${decision.phase} answerIndex=${decision.answerIndex} declineIndex=${decision.declineIndex} hangUpIndex=${decision.hangUpIndex}")
 
         fun actionIntent(index: Int?): PendingIntent? = index?.let { actions.getOrNull(it)?.actionIntent }
@@ -152,7 +167,9 @@ object WeChatCallNotificationBridge {
             .setOngoing(true)
             .setOnlyAlertOnce(decision.phase == WeChatCallPhase.ONGOING)
             .setWhen(if (decision.phase == WeChatCallPhase.ONGOING) {
-                source.`when`.takeIf { it > 0L } ?: sbn.postTime
+                ongoingSinceMillis?.takeIf { it > 0L }
+                    ?: source.`when`.takeIf { it > 0L }
+                    ?: sbn.postTime
             } else sbn.postTime)
             .setUsesChronometer(decision.phase == WeChatCallPhase.ONGOING)
             .setShowWhen(true)
