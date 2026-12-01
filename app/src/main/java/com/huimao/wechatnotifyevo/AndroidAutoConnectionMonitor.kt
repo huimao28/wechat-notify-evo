@@ -17,6 +17,14 @@ enum class AndroidAutoConnectionType {
     UNKNOWN,
 }
 
+object AndroidAutoCompatAutoPolicy {
+    fun simulatedActionsEnabled(type: AndroidAutoConnectionType): Boolean? = when (type) {
+        AndroidAutoConnectionType.NATIVE, AndroidAutoConnectionType.PROJECTION -> true
+        AndroidAutoConnectionType.NOT_CONNECTED -> false
+        AndroidAutoConnectionType.UNKNOWN -> null
+    }
+}
+
 data class AndroidAutoConnectionState(
     val type: AndroidAutoConnectionType = AndroidAutoConnectionType.UNKNOWN,
     val updatedAtMillis: Long? = null,
