@@ -12,6 +12,8 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.core.app.NotificationCompat
+import androidx.core.app.Person as CompatPerson
 
 /** Builds the evolved notifications and owns the app's notification channels. */
 object NotificationFactory {
@@ -309,12 +311,30 @@ object NotificationFactory {
             CompatActionKind.NONE -> Unit
         }
 
-        // Some Android Auto hosts hide the visual message preview when this
-        // platform field remains at MessagingStyle's default zero, even though
-        // android.messages is present and voice reading still works. Keep it in
-        // sync with the same unread value exposed through Notification.number.
         return builder.build().also { notification ->
             notification.extras.putInt("android.conversationUnreadMessageCount", unread)
+            // Some OEM Android Auto hosts parse the AndroidX compatibility
+            // metadata for the visual card, while voice reading uses the platform
+            // android.messages array. Add both representations, as Telegram does.
+            val compatStyle = NotificationCompat.MessagingStyle(
+                CompatPerson.Builder()
+                    .setName(selfName)
+                    .setKey(ConversationPersonKeys.SELF)
+                    .setBot(false)
+                    .build()
+            ).setConversationTitle(metadata.conversationTitle)
+                .setGroupConversation(metadata.isGroupConversation)
+            conv.messages.takeLast(20).forEach { message ->
+                val sender = message.sender?.let { name ->
+                    CompatPerson.Builder()
+                        .setName(name)
+                        .setKey(ConversationPersonKeys.sender(ConversationShortcuts.shortcutId(conv), name))
+                        .setBot(false)
+                        .build()
+                }
+                compatStyle.addMessage(message.text, message.timestamp, sender)
+            }
+            compatStyle.addCompatExtras(notification.extras)
         }
     }
 
