@@ -29,7 +29,6 @@ class WeChatListenerService : NotificationListenerService() {
     private val delayedCallReconcile = Runnable { reconcileCurrentCalls(finalizeMissing = true) }
     private var androidAutoLiveData: LiveData<Int>? = null
     private var androidAutoLastApplied: Boolean? = null
-    private val androidAutoRefresh = Runnable { reconcileNotifications(this) }
     private val androidAutoObserver = Observer<Int> { rawType ->
         val type = AndroidAutoConnectionMonitor.mapConnectionType(rawType)
         AndroidAutoConnectionStateStore.update(type)
@@ -40,8 +39,10 @@ class WeChatListenerService : NotificationListenerService() {
         androidAutoLastApplied = enabled
         if (Prefs.isAndroidAutoCompatActionsEnabled(this) != enabled) {
             Prefs.setAndroidAutoCompatAutoEffective(this, enabled)
-            mainHandler.removeCallbacks(androidAutoRefresh)
-            mainHandler.postDelayed(androidAutoRefresh, ANDROID_AUTO_REFRESH_DEBOUNCE_MS)
+            // Do not bulk-repost existing conversations here. Some Android Auto
+            // hosts treat silent updates as acknowledged/empty visual cards even
+            // though voice reading still sees android.messages. New source messages
+            // naturally publish with the new effective compatibility mode.
             Log.i(TAG, "Android Auto auto-toggle simulated actions enabled=$enabled rawType=$rawType")
         }
     }
@@ -151,7 +152,6 @@ class WeChatListenerService : NotificationListenerService() {
         const val WECHAT_PACKAGE = "com.tencent.mm"
         private const val TAG = "WNE.UserIsolation"
         private const val CALL_REMOVAL_GRACE_MS = 1_500L
-        private const val ANDROID_AUTO_REFRESH_DEBOUNCE_MS = 500L
         private val listenerConnected = AtomicBoolean(false)
         @Volatile private var liveInstance: WeChatListenerService? = null
 
@@ -314,7 +314,6 @@ class WeChatListenerService : NotificationListenerService() {
     }
 
     private fun stopAndroidAutoMonitoring() {
-        mainHandler.removeCallbacks(androidAutoRefresh)
         androidAutoLiveData?.removeObserver(androidAutoObserver)
         androidAutoLiveData = null
         androidAutoLastApplied = null

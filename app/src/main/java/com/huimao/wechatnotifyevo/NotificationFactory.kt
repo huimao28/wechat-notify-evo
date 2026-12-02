@@ -218,8 +218,8 @@ object NotificationFactory {
             )
         }
         avatar?.let { builder.setLargeIcon(it) }
-        val unread = if (conv.lastCounter > 0) conv.lastCounter else conv.messages.size
-        if (unread > 0) builder.setNumber(unread)
+        val unread = AndroidAutoUnreadCountPolicy.count(conv.lastCounter, conv.messages.size)
+        builder.setNumber(unread)
 
         val replyEnabled = Prefs.isReplyEnabled(context)
         val replyIntent = conv.replyPendingIntent
@@ -309,10 +309,13 @@ object NotificationFactory {
             CompatActionKind.NONE -> Unit
         }
 
-        // Platform CarExtender exposes unread-conversation reading but no
-        // public builder. Avoid AndroidX churn and undocumented Bundle keys:
-        // modern Android Auto consumes MessagingStyle plus these actions.
-        return builder.build()
+        // Some Android Auto hosts hide the visual message preview when this
+        // platform field remains at MessagingStyle's default zero, even though
+        // android.messages is present and voice reading still works. Keep it in
+        // sync with the same unread value exposed through Notification.number.
+        return builder.build().also { notification ->
+            notification.extras.putInt("android.conversationUnreadMessageCount", unread)
+        }
     }
 
     /** A single cross-type summary, present only for four or more active conversations. */
