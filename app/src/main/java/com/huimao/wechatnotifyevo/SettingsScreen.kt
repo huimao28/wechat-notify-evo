@@ -12,6 +12,7 @@ import android.os.Build
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -36,7 +37,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChatBubble
@@ -55,6 +58,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -90,6 +94,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+
+private enum class SettingsPage(val title: String) {
+    HOME("设置"),
+    PERMISSIONS("权限状态"),
+    CORE("核心功能"),
+    PRIVACY("隐私与本地记录"),
+    AI("AI Provider"),
+    BACKGROUND("后台可靠性"),
+    BUBBLES("气泡聊天"),
+    APPEARANCE("外观"),
+    DIAGNOSTICS("诊断与学习"),
+}
 
 private data class SettingsUiState(
     val listenerGranted: Boolean,
@@ -353,68 +369,125 @@ private fun SettingsScreen(
     privacyContent: @Composable () -> Unit,
     aiContent: @Composable () -> Unit,
 ) {
+    var pageName by rememberSaveable { mutableStateOf(SettingsPage.HOME.name) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    fun matches(vararg keywords: String): Boolean = searchQuery.isBlank() ||
-        keywords.any { it.contains(searchQuery.trim(), ignoreCase = true) }
+    val page = runCatching { SettingsPage.valueOf(pageName) }.getOrDefault(SettingsPage.HOME)
+    fun open(target: SettingsPage) { pageName = target.name; searchQuery = "" }
+    fun goHome() { pageName = SettingsPage.HOME.name }
+    BackHandler(enabled = page != SettingsPage.HOME, onBack = ::goHome)
 
-    Scaffold { innerPadding ->
+    Scaffold(
+        topBar = {
+            if (page != SettingsPage.HOME) {
+                TopAppBar(
+                    title = { Text(page.title) },
+                    navigationIcon = {
+                        IconButton(onClick = ::goHome) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
+                    },
+                )
+            }
+        },
+    ) { innerPadding ->
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 380.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .consumeWindowInsets(innerPadding),
+            columns = GridCells.Adaptive(minSize = 420.dp),
+            modifier = Modifier.fillMaxSize().consumeWindowInsets(innerPadding),
             contentPadding = PaddingValues(
                 start = 16.dp,
-                top = innerPadding.calculateTopPadding() + 20.dp,
+                top = innerPadding.calculateTopPadding() + if (page == SettingsPage.HOME) 20.dp else 8.dp,
                 end = 16.dp,
                 bottom = innerPadding.calculateBottomPadding() + 32.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Text(
-                        "设置",
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 8.dp),
+            when (page) {
+                SettingsPage.HOME -> {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                            Text("设置", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp))
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = { Text("搜索设置") },
+                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(32.dp),
+                            )
+                            if (searchQuery.isBlank()) IntroCard()
+                        }
+                    }
+                    val entries = listOf(
+                        SettingsHomeEntry(SettingsPage.PERMISSIONS, "权限状态", if (state.listenerGranted && (!state.showPostPermission || state.postGranted)) "通知权限均已就绪" else "有权限需要处理", Icons.Default.Security, "权限 通知使用权 发送通知"),
+                        SettingsHomeEntry(SettingsPage.CORE, "通知功能", "CallStyle、回复、Android Auto、群聊", Icons.Default.Notifications, "核心 CallStyle 回复 Android Auto 群聊"),
+                        SettingsHomeEntry(SettingsPage.PRIVACY, "隐私与本地记录", "本地加密记录与保留策略", Icons.Default.Security, "隐私 记录 本地 加密"),
+                        SettingsHomeEntry(SettingsPage.AI, "AI Provider", "模型、端点与 API Key", Icons.Default.AutoAwesome, "AI Provider 模型 API"),
+                        SettingsHomeEntry(SettingsPage.BACKGROUND, "后台可靠性", "保活、电池优化与应用详情", Icons.Default.BatterySaver, "后台 保活 电池"),
+                        SettingsHomeEntry(SettingsPage.BUBBLES, "气泡聊天", "气泡内直达微信会话", Icons.Default.ChatBubble, "气泡 聊天 直达"),
+                        SettingsHomeEntry(SettingsPage.APPEARANCE, "外观", "头像兼容与通知图标", Icons.Default.Palette, "外观 头像 图标"),
+                        SettingsHomeEntry(SettingsPage.DIAGNOSTICS, "诊断与学习", "诊断、会话学习与监听恢复", Icons.Default.BugReport, "诊断 学习 监听"),
                     )
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("搜索设置") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(32.dp),
-                    )
-                    IntroCard()
+                    val filtered = entries.filter { searchQuery.isBlank() || (it.title + it.summary + it.keywords).contains(searchQuery.trim(), true) }
+                    filtered.forEachIndexed { index, entry ->
+                        item {
+                            SettingsCategoryRow(
+                                entry = entry,
+                                colorIndex = index,
+                                onClick = { open(entry.page) },
+                            )
+                        }
+                    }
+                    if (searchQuery.isBlank() || "关于 版本 许可".contains(searchQuery.trim(), true)) item { AboutSection(onOpenAbout) }
+                    if (filtered.isEmpty() && searchQuery.isNotBlank() && !"关于 版本 许可".contains(searchQuery.trim(), true)) item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text("未找到相关设置", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+                    }
                 }
-            }
-            if (matches("权限", "通知使用权", "发送通知")) item { PermissionsSection(state, actions) }
-            if (matches("核心", "CallStyle", "回复", "Android Auto", "群聊")) item { CoreSection(state, actions) }
-            if (matches("隐私", "记录", "本地")) item { privacyContent() }
-            if (matches("AI", "Provider", "模型")) item { aiContent() }
-            if (matches("后台", "保活", "电池")) item { KeepAliveSection(state, actions) }
-            if (matches("气泡", "聊天", "直达")) item { DirectChatSection(state, actions) }
-            if (matches("外观", "头像", "图标")) item { AppearanceSection(state, actions, onShowIconDialog) }
-            if (matches("诊断", "学习", "监听")) item { DiagnosticsSection(state, actions, onShowLearningChoices, onOpenDiagnostics) }
-            if (matches("关于", "版本", "许可")) item { AboutSection(onOpenAbout) }
-            if (searchQuery.isNotBlank() &&
-                !listOf("权限", "通知", "核心", "CallStyle", "回复", "Android Auto", "群聊", "隐私", "记录", "AI", "Provider", "模型", "后台", "保活", "电池", "气泡", "聊天", "外观", "头像", "图标", "诊断", "学习", "监听", "关于", "版本", "许可")
-                    .any { it.contains(searchQuery.trim(), ignoreCase = true) }
-            ) item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    "未找到相关设置",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(24.dp),
-                )
+                SettingsPage.PERMISSIONS -> item { PermissionsSection(state, actions) }
+                SettingsPage.CORE -> item { CoreSection(state, actions) }
+                SettingsPage.PRIVACY -> item { privacyContent() }
+                SettingsPage.AI -> item { aiContent() }
+                SettingsPage.BACKGROUND -> item { KeepAliveSection(state, actions) }
+                SettingsPage.BUBBLES -> item { DirectChatSection(state, actions) }
+                SettingsPage.APPEARANCE -> item { AppearanceSection(state, actions, onShowIconDialog) }
+                SettingsPage.DIAGNOSTICS -> item { DiagnosticsSection(state, actions, onShowLearningChoices, onOpenDiagnostics) }
             }
         }
     }
 }
 
+private data class SettingsHomeEntry(
+    val page: SettingsPage,
+    val title: String,
+    val summary: String,
+    val icon: ImageVector,
+    val keywords: String,
+)
+
+@Composable
+private fun SettingsCategoryRow(entry: SettingsHomeEntry, colorIndex: Int, onClick: () -> Unit) {
+    val colors = listOf(
+        MaterialTheme.colorScheme.primary,
+        MaterialTheme.colorScheme.tertiary,
+        MaterialTheme.colorScheme.secondary,
+        MaterialTheme.colorScheme.error,
+    )
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        ListItem(
+            headlineContent = { Text(entry.title, fontWeight = FontWeight.SemiBold) },
+            supportingContent = { Text(entry.summary) },
+            leadingContent = { SettingsIcon(entry.icon, colors[colorIndex % colors.size]) },
+            trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null) },
+            colors = transparentListItemColors(),
+            modifier = Modifier.padding(vertical = 6.dp),
+        )
+    }
+}
 @Composable
 private fun IntroCard() {
     Card(
