@@ -516,7 +516,7 @@ private fun IntroCard() {
 
 @Composable
 private fun PermissionsSection(state: SettingsUiState, actions: SettingsActions) {
-    SectionCard("权限状态", "两项权限均就绪后才能稳定接收和发送通知", Icons.Default.Security, MaterialTheme.colorScheme.tertiary) {
+    SectionCard("") {
         PermissionItem("通知使用权", state.listenerGranted, "允许读取并改写微信通知", actions.openListenerSettings)
         if (state.showPostPermission) {
             HorizontalDivider()
@@ -527,7 +527,7 @@ private fun PermissionsSection(state: SettingsUiState, actions: SettingsActions)
 
 @Composable
 private fun CoreSection(state: SettingsUiState, actions: SettingsActions) {
-    SectionCard("核心功能", icon = Icons.Default.Notifications, iconColor = MaterialTheme.colorScheme.primary) {
+    SectionCard("") {
         SwitchItem("总开关", "关闭后不再进化新通知，并清除已有进化版通知", state.enabled, actions.setEnabled)
         HorizontalDivider()
         SwitchItem(
@@ -572,12 +572,7 @@ private fun CoreSection(state: SettingsUiState, actions: SettingsActions) {
 
 @Composable
 private fun KeepAliveSection(state: SettingsUiState, actions: SettingsActions) {
-    SectionCard(
-        title = "后台可靠性",
-        subtitle = "ColorOS、MagicOS 等系统仍建议允许自启动、后台运行，并设为不优化电池",
-        icon = Icons.Default.BatterySaver,
-        iconColor = MaterialTheme.colorScheme.tertiary,
-    ) {
+    SectionCard("") {
         SwitchItem(
             "前台保活（可选）",
             "默认关闭。开启会显示常驻低优先级通知，并启用系统调度健康检查与断线监听重绑定；只能提高存活率，不能保证不被系统终止。",
@@ -606,12 +601,7 @@ private fun KeepAliveSection(state: SettingsUiState, actions: SettingsActions) {
 
 @Composable
 private fun DirectChatSection(state: SettingsUiState, actions: SettingsActions) {
-    SectionCard(
-        title = "气泡聊天",
-        subtitle = "开启不会立即打开微信，从下一条新消息起生效",
-        icon = Icons.Default.ChatBubble,
-        iconColor = MaterialTheme.colorScheme.secondary,
-    ) {
+    SectionCard("") {
         SwitchItem(
             "气泡内直达聊天",
             "仅影响下一条新消息；遇到尚未学习的新会话时，自动学习仍可能短暂打开微信",
@@ -633,7 +623,7 @@ private fun AppearanceSection(
     actions: SettingsActions,
     onShowIconDialog: () -> Unit,
 ) {
-    SectionCard("外观", icon = Icons.Default.Palette, iconColor = MaterialTheme.colorScheme.error) {
+    SectionCard("") {
         SwitchItem(
             "圆形头像兼容",
             "默认开启。把微信方形头像中心裁剪成圆形透明位图，改善部分厂商的通知头像显示；关闭后使用微信原头像。",
@@ -665,12 +655,7 @@ private fun DiagnosticsSection(
     onShowLearningChoices: () -> Unit,
     onOpenDiagnostics: () -> Unit,
 ) {
-    SectionCard(
-        "诊断与学习",
-        "这些入口用于验证会话直达、刷新 shortcut 与恢复监听服务",
-        icon = Icons.Default.BugReport,
-        iconColor = MaterialTheme.colorScheme.primary,
-    ) {
+    SectionCard("") {
         Column(
             Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -739,20 +724,22 @@ private fun SectionCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column {
-            Row(
-                Modifier.padding(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                icon?.let { SettingsIcon(it, iconColor) }
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    subtitle?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            if (title.isNotBlank()) {
+                Row(
+                    Modifier.padding(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    icon?.let { SettingsIcon(it, iconColor) }
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        subtitle?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

@@ -152,8 +152,7 @@ fun HistoryPrivacySettingsCard(state: HistoryUiState, onEnabled: (Boolean) -> Un
     if (clearDialog) ConfirmDialog("清空所有本地记录？", "设置会保留，但所有已记录消息会被删除。", "清空", { clearDialog = false; onClear() }, { clearDialog = false })
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { Text("隐私与本地记录", style = MaterialTheme.typography.titleLarge); Text("默认关闭 · AES-GCM 加密 · 不联网", style = MaterialTheme.typography.bodySmall) }
-            ListItem(headlineContent = { Text("记录新消息") }, supportingContent = { Text("只记录成功生成的进化通知；排除会话不会写入") }, trailingContent = { Switch(state.settings.enabled, onEnabled) }, modifier = Modifier.clickable { onEnabled(!state.settings.enabled) })
+            ListItem(headlineContent = { Text("记录新消息") }, supportingContent = { Text("只记录成功生成的进化通知；排除会话不会写入") }, trailingContent = { Switch(state.settings.enabled, null) }, modifier = Modifier.clickable { onEnabled(!state.settings.enabled) })
             HorizontalDivider()
             ListItem(headlineContent = { Text("保留期") }, supportingContent = { Text(RetentionSelection.label(state.settings.retention)) }, modifier = Modifier.clickable { retentionDialog = true }.heightIn(min = 56.dp))
             ListItem(headlineContent = { Text("用量") }, supportingContent = { Text("${state.stats.count} / ${HistoryPolicy.MAX_ROWS} 条 · ${formatBytes(state.stats.encryptedBytes)} 加密内容") })
