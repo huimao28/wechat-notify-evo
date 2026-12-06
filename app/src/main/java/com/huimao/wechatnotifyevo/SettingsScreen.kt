@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -377,6 +379,7 @@ private fun SettingsScreen(
     BackHandler(enabled = page != SettingsPage.HOME, onBack = ::goHome)
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             if (page != SettingsPage.HOME) {
                 TopAppBar(
@@ -467,11 +470,17 @@ private data class SettingsHomeEntry(
 
 @Composable
 private fun SettingsCategoryRow(entry: SettingsHomeEntry, colorIndex: Int, onClick: () -> Unit) {
+    // Google Settings-style categorical colors stay distinguishable even when
+    // Material You derives a nearly monochrome palette from the wallpaper.
     val colors = listOf(
-        MaterialTheme.colorScheme.primary,
-        MaterialTheme.colorScheme.tertiary,
-        MaterialTheme.colorScheme.secondary,
-        MaterialTheme.colorScheme.error,
+        Color(0xFF1A73E8), // Google blue
+        Color(0xFFD93025), // red
+        Color(0xFF188038), // green
+        Color(0xFF9334E6), // purple
+        Color(0xFFE8710A), // orange
+        Color(0xFF007B83), // teal
+        Color(0xFFC2185B), // pink
+        Color(0xFF5F6368), // neutral diagnostics
     )
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
@@ -500,7 +509,7 @@ private fun IntroCard() {
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SettingsIcon(Icons.Default.AutoAwesome, MaterialTheme.colorScheme.secondary)
+            SettingsIcon(Icons.Default.AutoAwesome, Color(0xFF9334E6))
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("微信通知进化", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 Text("让微信通知更现代、更原生", style = MaterialTheme.typography.bodyLarge)
