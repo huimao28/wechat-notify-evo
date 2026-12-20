@@ -14,14 +14,14 @@ class UnifiedConversationFoldingPolicyTest {
         id, type, "会话$id", "消息$id", timestamp
     )
 
-    @Test fun `zero through three active conversations have no summary`() {
-        for (count in 0..3) {
+    @Test fun `zero through two active conversations have no summary`() {
+        for (count in 0..2) {
             assertFalse(UnifiedConversationFoldingPolicy.evaluate((1..count).map(::entry)).showSummary)
         }
     }
 
-    @Test fun `four or more active conversations have one summary`() {
-        assertTrue(UnifiedConversationFoldingPolicy.evaluate((1..4).map(::entry)).showSummary)
+    @Test fun `three or more active conversations have one summary`() {
+        assertTrue(UnifiedConversationFoldingPolicy.evaluate((1..3).map(::entry)).showSummary)
         assertTrue(UnifiedConversationFoldingPolicy.evaluate((1..9).map(::entry)).showSummary)
     }
 
@@ -47,9 +47,9 @@ class UnifiedConversationFoldingPolicyTest {
         assertEquals(listOf(2, 4, 6, 5, 3), result.entries.map { it.id })
     }
 
-    @Test fun `dropping from four to three cancels summary decision`() {
-        assertTrue(UnifiedConversationFoldingPolicy.evaluate((1..4).map(::entry)).showSummary)
-        assertFalse(UnifiedConversationFoldingPolicy.evaluate((1..3).map(::entry)).showSummary)
+    @Test fun `dropping from three to two cancels summary decision`() {
+        assertTrue(UnifiedConversationFoldingPolicy.evaluate((1..3).map(::entry)).showSummary)
+        assertFalse(UnifiedConversationFoldingPolicy.evaluate((1..2).map(::entry)).showSummary)
     }
 
     @Test fun `all children use one stable group and summary id`() {
