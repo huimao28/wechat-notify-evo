@@ -58,6 +58,16 @@ class AiCoreTest {
         fake.clear(); assertFalse(fake.exists())
     }
 
+    @Test fun promptGroupsByConversationTitleWithoutStableIds() {
+        val result = AiPromptBuilder.prepare(
+            listOf(message(1, "早上好"), message(2, "晚上好")),
+            setOf("a"),
+        )
+        assertTrue(result.prompt.contains("## 会话"))
+        assertFalse(result.prompt.contains("[a]"))
+        assertTrue(result.prompt.contains("早上好") && result.prompt.contains("晚上好"))
+    }
+
     private fun sampleMessages(count: Int) = (0 until count).map { message(it.toLong(), "消息$it") }
     private fun message(id: Long, text: String, incoming: Boolean = true, source: String = "wechat_evolved_notification") = StoredHistoryMessage(
         id, "a", "会话", "发送者", text, id, "CHAT", incoming, source,

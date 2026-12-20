@@ -60,13 +60,25 @@ object AiPromptBuilder {
         val accepted = mutableListOf<StoredHistoryMessage>()
         val body = StringBuilder("以下是按会话和时间排列的通知捕获原文（可能缺失上下文）：\n")
         for (message in sorted) {
-            val line = "[${message.conversationStableId}] ${message.timestamp} | ${message.title} | ${message.sender}: ${message.text}\n"
+            val line = "[${message.timestamp}] ${message.title} | ${message.sender}: ${message.text}\n"
             if (body.length + line.length > AI_MAX_CHARS) break
             body.append(line)
             accepted += message
         }
         val ids = accepted.mapTo(linkedSetOf()) { it.conversationStableId }
-        return AiPreparedPayload(accepted, body.toString(), ids.size, body.length)
+        // Newer captured notifications no longer carry the stable conversation id in their
+        // title, so a stable-id-only header is meaningless for the model. Group lines by
+        // human-readable conversation title instead.
+        val grouped = accepted.groupBy { it.title }
+            .toSortedMap(compareBy { title -> accepted.last { it.title == title }.timestamp })
+        val promptBody = buildString {
+            append("以下是按会话分组的通知捕获原文（可能缺失上下文）：\n")
+            grouped.forEach { (title, items) ->
+                append("## $title\n")
+                items.forEach { append("[${it.timestamp}] ${it.sender}: ${it.text}\n") }
+            }
+        }
+        return AiPreparedPayload(accepted, promptBody, grouped.size, promptBody.length)
     }
 }
 
