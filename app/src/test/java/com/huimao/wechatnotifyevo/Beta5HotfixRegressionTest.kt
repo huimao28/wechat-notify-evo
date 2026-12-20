@@ -36,6 +36,24 @@ class Beta5HotfixRegressionTest {
         assertFalse(message.contains("upstream body"))
     }
 
+    @Test fun `configuration failures surface without secrets`() {
+        // Known-safe configured reasons (missing key, HTTP status, validation) are
+        // surfaced verbatim so users can fix the input; anything containing
+        // credential-shaped text still falls back to the generic message.
+        assertEquals(
+            "API Key 未配置，无法刷新模型",
+            ProviderOperationPolicy.safeFailureMessage(IllegalStateException("API Key 未配置，无法刷新模型")),
+        )
+        assertEquals(
+            "服务返回 HTTP 401",
+            ProviderOperationPolicy.safeFailureMessage(AiClientException("服务返回 HTTP 401")),
+        )
+        assertEquals(
+            "模型 ID 不能为空且不超过 200 字符",
+            ProviderOperationPolicy.safeFailureMessage(IllegalStateException("模型 ID 不能为空且不超过 200 字符")),
+        )
+    }
+
     private fun entity() = AiProviderEntity(
         id = "provider", displayName = "test", baseUrl = "https://example.com",
         endpoint = "https://example.com/v1/chat/completions", modelId = "m",

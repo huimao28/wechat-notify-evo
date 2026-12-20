@@ -16,11 +16,13 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 enum class SecretUpdate{KEEP,REPLACE,CLEAR}
-object ProviderOperationPolicy{fun safeFailureMessage(e:Throwable):String=when{
+object ProviderOperationPolicy{fun safeFailureMessage(e:Throwable):String{val raw=e.message.orEmpty();val safe=when{
  e is AiClientException->e.safeMessage
- e.message?.contains("UNIQUE constraint",ignoreCase=true)==true||e.javaClass.simpleName.contains("SQLiteConstraint")->"模型已存在或与现有数据冲突"
- e.message?.isNullOrBlank()!=true&&e.message!!.length<200->e.message!!
- else->"操作失败，请检查配置后重试"}}
+ raw.contains("UNIQUE constraint",ignoreCase=true)||e.javaClass.simpleName.contains("SQLiteConstraint")->"模型已存在或与现有数据冲突"
+ raw.contains("secret",ignoreCase=true)||raw.contains("sk-")||raw.contains("Bearer ",ignoreCase=true)->null
+ raw.length in 1..200->raw
+ else->null}
+ return safe?:"操作失败，请检查配置后重试"}}
 object AiSecretPolicy{fun action(v:CharArray?,clear:Boolean)=when{clear->SecretUpdate.CLEAR;v==null||v.isEmpty()->SecretUpdate.KEEP;else->SecretUpdate.REPLACE}}
 interface AiSecretStore{fun put(providerId:String,secret:CharArray);fun get(providerId:String):CharArray?;fun clear(providerId:String);fun exists(providerId:String):Boolean{val s=get(providerId)?:return false;s.fill('\u0000');return true};fun put(secret:CharArray)=put(LEGACY_KEY,secret);fun get()=get(LEGACY_KEY);fun clear()=clear(LEGACY_KEY);fun exists()=exists(LEGACY_KEY);companion object{const val LEGACY_KEY="legacy"}}
 class AndroidAiSecretStore(context:Context):AiSecretStore{
