@@ -1,3 +1,27 @@
+# v1.2.0-beta.2
+
+这是 `v1.2.0-beta.2` 预发布版，重点修复 `beta.1` 中 AI 助手键盘弹出挤压与顶部胶囊压字的布局 Bug，并全面深化首页、消息记录与 AI 助手的 Material 3 Expressive 视觉层级；完整包含 `v1.2.0-beta.1` 全部功能、R8 瘦身与修复。
+
+## UI 布局 Bug 修复
+
+- **修复 AI 助手键盘弹出时页面被压扁、输入框消失的问题**：去除 `Scaffold` 的 `safeDrawing` 与内层 `imePadding` 叠加导致的双倍键盘安全区，改为单一 `WindowInsets.navigationBars.union(WindowInsets.ime)`；软键盘弹出时自动收起底部导航栏，让对话区与底部输入框始终完整贴合在键盘上方。
+- **修复顶部范围/模型胶囊与筛选标签过矮压字的问题**：移除高度固定在 `32dp` 的默认 `AssistChip` / `FilterChip`，替换为自适应高度、上下留白充裕的 Material 3 Expressive 圆角胶囊（顶部选择器最小高度 `42dp`，范围/记录筛选胶囊最小高度 `40dp`），避免中文字符和大字体被上下裁切。
+- **修复首页与记录页底部双倍安全区留白**：统一使用 `WindowInsets.statusBars`，悬浮提问栏与导航栏衔接更自然；首页悬浮栏由固定高度改为 `heightIn(min = 60.dp)`，适配大字体缩放。
+
+## Material 3 Expressive 视觉优化
+
+- **主题与导航**：完善深浅色五层 `surfaceContainer` 层次与更有力的标题字距/字重；底部导航升级为 Material 3 Expressive 紧凑导航栏并统一功能图标。
+- **首页概况卡升级**：顶部日期 + `DisplaySmall` 问候 + 圆形 tonal 快捷入口；32dp 大圆角今日卡片新增「监听运行中」状态胶囊与累计条数徽章，内部展示最近最多 3 个活跃会话（彩色首字头像 + 活跃时间 + 条数胶囊，点击直达详情）；新增横向「快捷提问」胶囊条，点一下直接跳转 AI 助手并自动提问。
+- **AI 助手与记录页精修**：实色区分范围胶囊（`secondaryContainer`）与模型胶囊（`tertiaryContainer`）；空态快捷提问改为带图标徽章的圆角卡片；AI 回复气泡新增模型标识头、主色列表圆点、左侧引用竖线与圆角复制/分享胶囊；消息记录与详情页全面卡片化。
+
+## 完整继承 v1.2.0-beta.1
+
+- 保留多轮自然语言问答、直发模式、Chat Completions / Responses API 流式 SSE 输出与 JSON 自动降级、内置 Markdown 渲染及切 Tab 不丢对话。
+- 保留 R8 代码与资源瘦身（正式签名 `app-release.apk` 约 2.1 MB）。
+- 保留关闭 CallStyle 不再误伤普通消息进化、AI 上下文可读时间戳/同时间戳会话不丢失、繁中与英文微信来电/服务号识别等修复。
+
+---
+
 # v1.2.0-beta.1
 
 这是 `v1.2.0-beta.1` 预发布版，聚焦极简首页与多轮对话式 AI 助手升级、R8 安装包瘦身，以及 CallStyle 与多语言识别修复。
