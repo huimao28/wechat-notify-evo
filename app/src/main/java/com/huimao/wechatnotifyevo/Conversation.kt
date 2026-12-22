@@ -184,7 +184,11 @@ object ConversationStore {
 }
 
 /** Chats whose titles are service accounts, not people or groups. */
-private val BOT_TITLES = setOf("服务通知", "订阅号消息", "微信团队", "微信支付")
+private val BOT_TITLES = setOf(
+    "服务通知", "订阅号消息", "微信团队", "微信支付",
+    "服務通知", "訂閱號消息", "微信團隊",
+    "Service Notifications", "Subscription Accounts", "WeChat Team", "WeChat Pay",
+)
 
 fun isBotTitle(title: String): Boolean = title in BOT_TITLES
 

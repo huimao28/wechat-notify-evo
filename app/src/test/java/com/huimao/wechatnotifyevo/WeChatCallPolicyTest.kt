@@ -68,6 +68,38 @@ class WeChatCallPolicyTest {
         )
     }
 
+    @Test fun disablingCallStyleNeverSkipsRegularMessages() {
+        val regularCall = WeChatCallPolicy.isCallNotification("Alice 你好", categoryCall = false, notificationId = 100)
+        assertEquals(false, regularCall)
+        assertEquals(false, WeChatCallPolicy.shouldSkipMessageEvolution(regularCall, callStyleEnabled = false))
+        assertEquals(false, WeChatCallPolicy.shouldMirrorCall(regularCall, callStyleEnabled = false))
+
+        val incomingCall = WeChatCallPolicy.isCallNotification("Alice 邀请你语音通话", categoryCall = true, notificationId = 41)
+        assertEquals(true, incomingCall)
+        assertEquals(true, WeChatCallPolicy.shouldSkipMessageEvolution(incomingCall, callStyleEnabled = false))
+        assertEquals(false, WeChatCallPolicy.shouldMirrorCall(incomingCall, callStyleEnabled = false))
+        assertEquals(true, WeChatCallPolicy.shouldMirrorCall(incomingCall, callStyleEnabled = true))
+    }
+
+    @Test fun englishAndTraditionalChineseCallsAreRecognized() {
+        assertEquals(WeChatCallPhase.INCOMING, decide(text = "Alice invites you to a voice call")?.phase)
+        assertEquals(WeChatCallPhase.INCOMING, decide(text = "Bob invited you to a video call")?.phase)
+        assertEquals(WeChatCallPhase.INCOMING, decide(text = "小明邀請你視訊通話")?.phase)
+        assertEquals(WeChatCallPhase.ONGOING, decide(text = "Voice call in progress")?.phase)
+        assertEquals(WeChatCallPhase.ONGOING, decide(text = "正在通話")?.phase)
+        assertEquals(true, WeChatCallPolicy.looksLikeOngoingCallText("In a call"))
+        assertEquals(true, WeChatCallPolicy.looksLikeOngoingCallText("通話中"))
+        assertEquals(false, WeChatCallPolicy.looksLikeOngoingCallText("See you tomorrow"))
+    }
+
+    @Test fun callerNameExtractionHandlesMultilingualCallStrings() {
+        assertEquals("huimao", WeChatCallPolicy.extractCallerName("WeChat", "huimao邀请你语音通话"))
+        assertEquals("小明", WeChatCallPolicy.extractCallerName("微信", "小明邀請你視訊通話"))
+        assertEquals("Alice", WeChatCallPolicy.extractCallerName("WeChat", "Alice invites you to a voice call"))
+        assertEquals("Bob", WeChatCallPolicy.extractCallerName("Bob", "In a call"))
+        assertEquals("微信联系人", WeChatCallPolicy.extractCallerName("WeChat", "Voice call in progress"))
+    }
+
     private fun decide(
         text: String = "",
         channel: String = "message",

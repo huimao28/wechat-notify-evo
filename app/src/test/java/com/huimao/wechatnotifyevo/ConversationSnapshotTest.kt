@@ -56,4 +56,11 @@ class ConversationSnapshotTest {
         ConversationStore.clear()
         assertFalse(c.isCurrentSnapshot(c.snapshotToken, "notification-key", null))
     }
+
+    @Test fun botTitlesCoverSimplifiedTraditionalAndEnglishWeChat() {
+        listOf("服务通知", "訂閱號消息", "WeChat Team", "WeChat Pay", "Service Notifications").forEach {
+            assertTrue(it, isBotTitle(it))
+        }
+        assertFalse(isBotTitle("Alice"))
+    }
 }

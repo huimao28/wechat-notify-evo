@@ -249,22 +249,8 @@ object WeChatCallNotificationBridge {
         return extractCallerName(title, text)
     }
 
-    private fun extractCallerName(title: String, text: String): String {
-        val body = text.trim()
-        val suffixes = listOf(
-            "邀请你语音通话", "邀请你视频通话", "邀请您语音通话", "邀请您视频通话",
-            "语音来电", "视频来电", "正在呼叫", "通话中",
-        )
-        suffixes.firstOrNull { body.endsWith(it) }?.let { suffix ->
-            body.removeSuffix(suffix).trim().trimEnd('：', ':', '-', '—').trim()
-                .takeIf { it.isNotBlank() }?.let { return it }
-        }
-        return title.trim()
-            .takeUnless { it.isBlank() || it.equals("WeChat", true) || it == "微信" }
-            ?: body.substringBefore("邀请你").substringBefore("邀请您").trim()
-                .takeIf { it.isNotBlank() }
-            ?: "微信联系人"
-    }
+    private fun extractCallerName(title: String, text: String): String =
+        WeChatCallPolicy.extractCallerName(title, text)
 
     private fun person(context: Context, sbn: StatusBarNotification, fallbackName: String): Person {
         val source = sbn.notification

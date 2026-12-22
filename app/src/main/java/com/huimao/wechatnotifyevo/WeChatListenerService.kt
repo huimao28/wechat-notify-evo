@@ -225,6 +225,12 @@ class WeChatListenerService : NotificationListenerService() {
         extra: StatusBarNotification? = null,
         finalizeMissing: Boolean = false,
     ): Int {
+        if (!Prefs.isCallStyleEnabled(this)) {
+            mainHandler.removeCallbacks(delayedCallReconcile)
+            callSessionState = WeChatCallSessionState()
+            WeChatCallNotificationBridge.cancel(this)
+            return 0
+        }
         val snapshot = runCatching { activeNotifications?.toList().orEmpty() }
             .getOrDefault(emptyList())
             .filter { it.packageName == WECHAT_PACKAGE }
@@ -235,7 +241,7 @@ class WeChatListenerService : NotificationListenerService() {
         val ongoing = snapshot.firstOrNull { item ->
             val text = item.notification.extras
                 ?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-            text.contains("通话中")
+            WeChatCallPolicy.looksLikeOngoingCallText(text)
         }
         val selected = when {
             callSessionState.phase == WeChatCallSessionPhase.ONGOING && ongoing != null -> ongoing
@@ -350,32 +356,38 @@ class WeChatListenerService : NotificationListenerService() {
             InMemoryDiagnostics.record(sourceUserId, DiagnosticStage.DISABLED)
             return
         }
-        if (!Prefs.isCallStyleEnabled(this)) {
-            WeChatCallNotificationBridge.cancel(this, sbn.key)
-            return
-        }
-        // Keep call-notification avatars too. Some WeChat versions move the
-        // ringing RemoteViews into notification id=40 before ordinary messages
-        // are observed, so capture any usable public large icon on the call path.
-        val callName = WeChatCallNotificationBridge.callerName(n)
-        val callAvatar = n.getLargeIcon()
-        if (callAvatar != null) {
-            CallerAvatarCache.put(this, sourceUserId, callName, callAvatar)
-        } else if (sbn.id == 40) {
-            ConversationStore.allForUser(sourceUserId)
-                .firstOrNull { it.title.trim() == callName.trim() }
-                ?.displayLargeIcon(Prefs.isCircularAvatarEnabled(this))
-                ?.let { cached ->
-                    AvatarIconProcessor.toCircularBitmap(this, cached)?.let {
-                        CallerAvatarCache.putBitmap(this, sourceUserId, callName, it)
+        val rawTitle = n.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val rawBody = n.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val isCall = WeChatCallPolicy.isCallNotification(
+            titleAndText = "$rawTitle $rawBody",
+            categoryCall = n.category == Notification.CATEGORY_CALL,
+            notificationId = sbn.id,
+        )
+        if (WeChatCallPolicy.shouldSkipMessageEvolution(isCall, Prefs.isCallStyleEnabled(this))) {
+            if (!WeChatCallPolicy.shouldMirrorCall(isCall, Prefs.isCallStyleEnabled(this))) {
+                mainHandler.removeCallbacks(delayedCallReconcile)
+                callSessionState = WeChatCallSessionState()
+                WeChatCallNotificationBridge.cancel(this, sbn.key)
+                InMemoryDiagnostics.record(sourceUserId, DiagnosticStage.ONGOING)
+                return
+            }
+            // Keep call-notification avatars too. Some WeChat versions move the
+            // ringing RemoteViews into notification id=40 before ordinary messages
+            // are observed, so capture any usable public large icon on the call path.
+            val callName = WeChatCallNotificationBridge.callerName(n)
+            val callAvatar = n.getLargeIcon()
+            if (callAvatar != null) {
+                CallerAvatarCache.put(this, sourceUserId, callName, callAvatar)
+            } else if (sbn.id == 40) {
+                ConversationStore.allForUser(sourceUserId)
+                    .firstOrNull { it.title.trim() == callName.trim() }
+                    ?.displayLargeIcon(Prefs.isCircularAvatarEnabled(this))
+                    ?.let { cached ->
+                        AvatarIconProcessor.toCircularBitmap(this, cached)?.let {
+                            CallerAvatarCache.putBitmap(this, sourceUserId, callName, it)
+                        }
                     }
-                }
-        }
-        if (WeChatCallPolicy.looksLikeCallText(
-                "${n.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()} " +
-                    n.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-            ) || n.category == Notification.CATEGORY_CALL || sbn.id == 40 || sbn.id == 41
-        ) {
+            }
             reconcileCurrentCalls(sbn)
             InMemoryDiagnostics.record(sourceUserId, DiagnosticStage.ONGOING)
             return
@@ -549,14 +561,16 @@ class WeChatListenerService : NotificationListenerService() {
         // Our own replacement cancellation must not remove the CallStyle mirror.
         val own = ownRemovals.remove(Triple(sbn.userId, sbn.key, sbn.postTime))
         if (own && reason == REASON_LISTENER_CANCEL) return
-        val removedWasCall = sbn.notification.category == Notification.CATEGORY_CALL ||
-            WeChatCallPolicy.looksLikeCallText(
-                sbn.notification.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-            )
+        val removedWasCall = WeChatCallPolicy.isCallNotification(
+            titleAndText = "${sbn.notification.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()} " +
+                sbn.notification.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty(),
+            categoryCall = sbn.notification.category == Notification.CATEGORY_CALL,
+            notificationId = sbn.id,
+        )
         // WeChat swaps its ringing and lifecycle notifications during one call.
         // Rechecking synchronously observes a transient empty snapshot and cancels
         // our CallStyle immediately after publishing it. Wait for the swap to settle.
-        if (removedWasCall) scheduleCallReconcile()
+        if (removedWasCall && Prefs.isCallStyleEnabled(this)) scheduleCallReconcile()
         // WeChat itself removed the notification (read in-app, clicked, or
         // otherwise dismissed): drop our evolved copy too.
         val conv = ConversationStore.get(sbn.id, sourceUserId) ?: return
