@@ -57,6 +57,7 @@ private fun AppContent(
         restore = { saved -> saved.mapNotNull(AppRouteSavePolicy::decode).ifEmpty { listOf(HomeRoute) } },
     ) }
     var backStack by rememberSaveable(stateSaver = backStackSaver) { mutableStateOf<List<AppRoute>>(listOf(HomeRoute)) }
+    var aiFocusSignal by remember { mutableStateOf(0) }
     val current = backStack.lastOrNull() ?: HomeRoute
     val selectedTab = TopLevelNavigationPolicy.tabFor(current)
 
@@ -74,7 +75,10 @@ private fun AppContent(
         }
     }
 
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { historyViewModel.onResume() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        historyViewModel.onResume()
+        aiViewModel.loadConversations()
+    }
 
     NavigationSuiteScaffold(
         navigationSuiteItems = {
@@ -93,7 +97,20 @@ private fun AppContent(
             onBack = ::navigateBack,
             entryProvider = entryProvider {
                 entry<HomeRoute> {
-                    HomeScreen(historyState, historyViewModel::setRecordingEnabled, { switchTab(TopLevelTab.HISTORY) }, { switchTab(TopLevelTab.SETTINGS) })
+                    HomeScreen(
+                        state = historyState,
+                        onToggleRecording = historyViewModel::setRecordingEnabled,
+                        onOpenHistory = { switchTab(TopLevelTab.HISTORY) },
+                        onOpenConversation = { id ->
+                            historyViewModel.openConversation(id)
+                            openDetail(HistoryDetailRoute(id))
+                        },
+                        onOpenAi = {
+                            aiFocusSignal++
+                            switchTab(TopLevelTab.AI)
+                        },
+                        onOpenSettings = { switchTab(TopLevelTab.SETTINGS) },
+                    )
                 }
                 entry<HistoryRoute> {
                     HistoryScreen(historyState, historyViewModel::setRange, { id -> historyViewModel.openConversation(id); openDetail(HistoryDetailRoute(id)) }, historyViewModel::loadMoreConversations, historyViewModel::clearAll)
@@ -102,11 +119,24 @@ private fun AppContent(
                     HistoryDetailScreen(historyState, ::navigateBack, historyViewModel::loadMoreMessages, historyViewModel::deleteConversation, historyViewModel::clearAll)
                 }
                 entry<AiRoute> {
-                    AiSummaryScreen(aiState, AiScreenActions(
-                        aiViewModel::setRange, aiViewModel::selectProvider, aiViewModel::toggleConversation, aiViewModel::preview,
-                        aiViewModel::requestConfirmation, aiViewModel::dismissConfirmation,
-                        aiViewModel::generate, aiViewModel::cancel, aiViewModel::retry, aiViewModel::onLeave,
-                    ))
+                    AiSummaryScreen(
+                        state = aiState,
+                        actions = AiScreenActions(
+                            setRange = aiViewModel::setRange,
+                            selectProviderAndModel = aiViewModel::selectProviderAndModel,
+                            toggleConversation = aiViewModel::toggleConversation,
+                            selectAllConversations = aiViewModel::selectAllConversations,
+                            clearConversationSelection = aiViewModel::clearConversationSelection,
+                            preview = aiViewModel::preview,
+                            sendQuestion = aiViewModel::sendQuestion,
+                            stop = aiViewModel::cancel,
+                            retryLast = aiViewModel::retryLastQuestion,
+                            newChat = aiViewModel::newChat,
+                            enableHistory = { historyViewModel.setRecordingEnabled(true) },
+                            openProviders = { openDetail(ProviderListRoute) },
+                        ),
+                        focusSignal = aiFocusSignal,
+                    )
                 }
                 entry<SettingsRouteKey> {
                     SettingsRoute(

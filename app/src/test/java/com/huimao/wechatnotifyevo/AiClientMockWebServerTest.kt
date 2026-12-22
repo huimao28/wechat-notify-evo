@@ -45,4 +45,71 @@ class AiClientMockWebServerTest {
    val request=server.takeRequest();assertEquals("GET",request.method);assertEquals("/v1/models",request.url.encodedPath)
   } finally { server.close() }
  }
+
+ @Test fun chatStreamsChatCompletionsResponsesAndFallsBackToJson() = runBlocking {
+  val (server,http)=server()
+  try {
+   val chatSse = """
+data: {"choices":[{"delta":{"role":"assistant","content":"你"}}]}
+
+data: {"choices":[{"delta":{"content":"好！"}}]}
+
+data: [DONE]
+   """.trimIndent() + "\n"
+   val responsesSse = """
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","delta":"已"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","delta":"完成"}
+
+   """.trimIndent() + "\n"
+   server.enqueue(MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body(chatSse).build())
+   server.enqueue(MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body(responsesSse).build())
+   server.enqueue(MockResponse.Builder().addHeader("Content-Type", "application/json").body("""{"choices":[{"message":{"content":"fallback-json"}}]}""").build())
+
+   val client = OkHttpAiCompletionClient(http) { Result.success(AiEndpoint(it, "localhost")) }
+   val turns = listOf(
+    AiChatTurn(role = AiChatRole.USER, text = "第一问"),
+    AiChatTurn(role = AiChatRole.ASSISTANT, text = "第一答"),
+    AiChatTurn(role = AiChatRole.USER, text = "追问"),
+   )
+
+   val chatChunks = mutableListOf<String>()
+   val chatReply = client.chat(
+    AiConfig(endpoint = server.url("/v1/chat/completions").toString(), model = "m", apiMode = AiApiMode.CHAT_COMPLETIONS),
+    "k".toCharArray(),
+    AiChatPromptPolicy.CHAT_SYSTEM,
+    turns,
+   ) { chatChunks += it }
+   assertEquals("你好！", chatReply)
+   assertEquals(listOf("你", "好！"), chatChunks)
+   val chatBody = server.takeRequest().body!!.utf8()
+   assertTrue(chatBody.contains("\"stream\":true"))
+   assertTrue(chatBody.contains("第一问") && chatBody.contains("追问"))
+
+   val respChunks = mutableListOf<String>()
+   val respReply = client.chat(
+    AiConfig(endpoint = server.url("/v1/responses").toString(), model = "m", apiMode = AiApiMode.RESPONSES),
+    "k".toCharArray(),
+    AiChatPromptPolicy.CHAT_SYSTEM,
+    turns,
+   ) { respChunks += it }
+   assertEquals("已完成", respReply)
+   assertEquals(listOf("已", "完成"), respChunks)
+   val respBody = server.takeRequest().body!!.utf8()
+   assertTrue(respBody.contains("\"stream\":true"))
+   assertTrue(respBody.contains("\"input\":["))
+
+   val fallbackChunks = mutableListOf<String>()
+   val fallbackReply = client.chat(
+    AiConfig(endpoint = server.url("/v1/chat/completions").toString(), model = "m", apiMode = AiApiMode.CHAT_COMPLETIONS),
+    "k".toCharArray(),
+    AiChatPromptPolicy.CHAT_SYSTEM,
+    turns,
+   ) { fallbackChunks += it }
+   assertEquals("fallback-json", fallbackReply)
+   assertEquals(listOf("fallback-json"), fallbackChunks)
+  } finally { server.close() }
+ }
 }

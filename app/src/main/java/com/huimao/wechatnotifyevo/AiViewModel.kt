@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -17,15 +18,26 @@ data class AiUiState(
     val selectedProviderId: String? = null,
     val phase: AiPhase = AiPhase.Idle,
     val range: AiRange = AiRange.TODAY,
+    val historyEnabled: Boolean = false,
     val conversations: List<ConversationHistorySummary> = emptyList(),
     val selectedIds: Set<String> = emptySet(),
+    val customSelection: Boolean = false,
     val prepared: AiPreparedPayload = AiPreparedPayload(emptyList(), "", 0, 0),
+    val chatTurns: List<AiChatTurn> = emptyList(),
+    val streamingText: String = "",
+    val sending: Boolean = false,
     val loading: Boolean = false,
     val testStatus: String? = null,
     val providerOperationRunning: Boolean = false,
     val providerOperationMessage: String? = null,
     val providerOperationError: Boolean = false,
-)
+) {
+    val selectedConversationCount: Int
+        get() = conversations.count { it.stableId in selectedIds }
+
+    val selectedMessageCount: Int
+        get() = conversations.filter { it.stableId in selectedIds }.sumOf { it.messageCount }
+}
 
 class AiViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application.applicationContext
@@ -36,7 +48,11 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
     val state = mutableState.asStateFlow()
     private var requestJob: Job? = null
 
-    init { reloadConfig(); loadConversations() }
+    init {
+        reloadConfig()
+        loadConversations()
+        viewModelScope.launch { HistoryEvents.changes.collectLatest { loadConversations() } }
+    }
 
     fun reloadConfig() = providerRead { AiProviderStore.load(app, secrets) }
 
@@ -105,69 +121,224 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun selectProvider(id: String) {
+    fun selectProvider(id: String) = selectProviderAndModel(id, null)
+
+    fun selectProviderAndModel(providerId: String, modelEntryId: String?) {
         viewModelScope.launch {
-            val p = withContext(Dispatchers.IO) { AiProviderStore.load(app, secrets).selected(id) } ?: return@launch
-            mutableState.update { it.copy(config = AiConfig(p), selectedProviderId = p.id, phase = if (it.selectedIds.isEmpty()) AiPhase.Selecting else it.phase) }
+            val provider = withContext(Dispatchers.IO) { AiProviderStore.load(app, secrets).selected(providerId) } ?: return@launch
+            val chosenModel = modelEntryId?.let { id -> provider.models.firstOrNull { it.id == id && it.enabled } } ?: provider.defaultModel
+            val config = AiConfig(provider).let { base ->
+                if (chosenModel != null) base.copy(model = chosenModel.modelId, modelEntryId = chosenModel.id) else base
+            }
+            mutableState.update {
+                it.copy(
+                    config = config,
+                    selectedProviderId = provider.id,
+                    phase = if (!config.configured) AiPhase.ConfigMissing else AiPhase.Selecting,
+                )
+            }
         }
     }
 
     fun setRange(range: AiRange) {
-        cancel(); mutableState.update { it.copy(range = range, selectedIds = emptySet(), prepared = AiPreparedPayload(emptyList(), "", 0, 0), phase = if (it.config.configured) AiPhase.Selecting else AiPhase.ConfigMissing) }
+        if (mutableState.value.range == range) return
+        mutableState.update {
+            it.copy(
+                range = range,
+                customSelection = false,
+                prepared = AiPreparedPayload(emptyList(), "", 0, 0),
+            )
+        }
         loadConversations()
     }
 
     fun toggleConversation(id: String) = mutableState.update { state ->
         val selected = state.selectedIds.toMutableSet().apply { if (!add(id)) remove(id) }.toSet()
-        state.copy(selectedIds = selected, prepared = AiPreparedPayload(emptyList(), "", 0, 0), phase = if (state.config.configured) AiPhase.Selecting else AiPhase.ConfigMissing)
+        state.copy(
+            selectedIds = selected,
+            customSelection = true,
+            prepared = AiPreparedPayload(emptyList(), "", 0, 0),
+        )
+    }
+
+    fun selectAllConversations() = mutableState.update { state ->
+        state.copy(
+            selectedIds = state.conversations.mapTo(linkedSetOf()) { it.stableId },
+            customSelection = false,
+            prepared = AiPreparedPayload(emptyList(), "", 0, 0),
+        )
+    }
+
+    fun clearConversationSelection() = mutableState.update { state ->
+        state.copy(
+            selectedIds = emptySet(),
+            customSelection = true,
+            prepared = AiPreparedPayload(emptyList(), "", 0, 0),
+        )
     }
 
     fun loadConversations() {
         viewModelScope.launch {
             mutableState.update { it.copy(loading = true) }
-            val state = mutableState.value
+            val currentRange = mutableState.value.range
             runCatching {
                 val settings = HistoryPreferences.snapshot(app)
-                if (!settings.enabled) emptyList() else repository.conversationPage(cutoff(state.range), 100)
+                val list = if (!settings.enabled) emptyList() else repository.conversationPage(cutoff(currentRange), 100)
                     .filterNot { it.stableId in settings.excludedStableConversationIds }
-            }.onSuccess { list -> mutableState.update { it.copy(conversations = list, selectedIds = it.selectedIds.intersect(list.mapTo(mutableSetOf()) { row -> row.stableId }), loading = false) } }
-                .onFailure { mutableState.update { it.copy(loading = false, phase = AiPhase.Error("无法读取本地记录")) } }
+                settings.enabled to list
+            }.onSuccess { (enabled, list) ->
+                mutableState.update { state ->
+                    val availableIds = list.mapTo(linkedSetOf()) { it.stableId }
+                    val nextSelected = if (state.customSelection) {
+                        state.selectedIds.intersect(availableIds)
+                    } else {
+                        availableIds
+                    }
+                    state.copy(
+                        historyEnabled = enabled,
+                        conversations = list,
+                        selectedIds = nextSelected,
+                        loading = false,
+                    )
+                }
+            }.onFailure {
+                mutableState.update { it.copy(loading = false, phase = AiPhase.Error("无法读取本地记录")) }
+            }
         }
     }
 
     fun preview() {
         val state = mutableState.value
-        if (state.selectedIds.isEmpty()) return
+        if (state.selectedIds.isEmpty()) {
+            mutableState.update { it.copy(prepared = AiPreparedPayload(emptyList(), "", 0, 0)) }
+            return
+        }
         viewModelScope.launch {
             mutableState.update { it.copy(loading = true) }
             runCatching {
                 val all = state.selectedIds.flatMap { id -> repository.conversationMessages(id, cutoff(state.range), AI_MAX_MESSAGES) }
                 AiPromptBuilder.prepare(all, state.selectedIds)
             }.onSuccess { payload ->
-                mutableState.update { it.copy(prepared = payload, loading = false, phase = if (payload.messages.isEmpty()) AiPhase.Error("所选范围没有可发送消息") else AiPhase.Preview) }
-            }.onFailure { mutableState.update { it.copy(loading = false, phase = AiPhase.Error("解密失败，密钥可能已失效")) } }
+                mutableState.update { it.copy(prepared = payload, loading = false) }
+            }.onFailure {
+                mutableState.update { it.copy(loading = false, phase = AiPhase.Error("解密失败，密钥可能已失效")) }
+            }
         }
     }
 
-    fun requestConfirmation() { if (mutableState.value.prepared.messages.isNotEmpty()) mutableState.update { it.copy(phase = AiPhase.Confirming) } }
-    fun dismissConfirmation() = mutableState.update { it.copy(phase = AiPhase.Preview) }
-
-    fun generate() {
+    fun sendQuestion(rawQuestion: String) {
+        val question = rawQuestion.trim()
         val state = mutableState.value
-        if (state.phase !is AiPhase.Confirming || !state.config.configured) return
-        val key = secrets.get(state.config.providerId) ?: run { mutableState.update { it.copy(phase = AiPhase.ConfigMissing) }; return }
+        if (question.isEmpty() || state.sending) return
+        if (!state.config.configured) {
+            mutableState.update { it.copy(phase = AiPhase.ConfigMissing) }
+            return
+        }
+
+        val priorTurns = state.chatTurns.filterNot { it.isError }
+        val userTurn = AiChatTurn(role = AiChatRole.USER, text = question)
+        mutableState.update {
+            it.copy(
+                chatTurns = priorTurns + userTurn,
+                streamingText = "",
+                sending = true,
+                phase = AiPhase.Running,
+            )
+        }
+
         requestJob?.cancel()
         requestJob = viewModelScope.launch {
-            mutableState.update { it.copy(phase = AiPhase.Running) }
+            var key: CharArray? = null
             try {
-                val summary = client.complete(state.config, key, state.prepared.prompt)
-                mutableState.update { it.copy(phase = AiPhase.Success(summary)) }
+                val (loadedKey, payload) = withContext(Dispatchers.IO) {
+                    val secret = secrets.get(state.config.providerId)
+                        ?: throw AiClientException("API Key 未配置，请先在设置中配置")
+                    val prepared = if (state.selectedIds.isEmpty()) {
+                        AiPreparedPayload(emptyList(), "", 0, 0)
+                    } else {
+                        val all = state.selectedIds.flatMap { id ->
+                            repository.conversationMessages(id, cutoff(state.range), AI_MAX_MESSAGES)
+                        }
+                        AiPromptBuilder.prepare(all, state.selectedIds)
+                    }
+                    secret to prepared
+                }
+                key = loadedKey
+                mutableState.update { it.copy(prepared = payload) }
+
+                val outgoing = AiChatPromptPolicy.buildTurns(
+                    contextPrompt = payload.prompt,
+                    history = priorTurns,
+                    userQuestion = question,
+                )
+                val reply = client.chat(
+                    config = state.config,
+                    apiKey = loadedKey,
+                    systemPrompt = AiChatPromptPolicy.CHAT_SYSTEM,
+                    messages = outgoing,
+                    onDelta = { delta ->
+                        mutableState.update { current ->
+                            current.copy(streamingText = current.streamingText + delta)
+                        }
+                    },
+                )
+                mutableState.update { current ->
+                    current.copy(
+                        chatTurns = current.chatTurns + AiChatTurn(role = AiChatRole.ASSISTANT, text = reply),
+                        streamingText = "",
+                        sending = false,
+                        phase = AiPhase.Success(reply),
+                    )
+                }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                mutableState.update { it.copy(phase = AiPhase.Preview) }; throw cancelled
+                mutableState.update { current ->
+                    val partial = current.streamingText.trim()
+                    val turns = if (partial.isNotEmpty()) {
+                        current.chatTurns + AiChatTurn(role = AiChatRole.ASSISTANT, text = "$partial\n\n（已停止生成）")
+                    } else current.chatTurns
+                    current.copy(
+                        chatTurns = turns,
+                        streamingText = "",
+                        sending = false,
+                        phase = AiPhase.Selecting,
+                    )
+                }
+                throw cancelled
             } catch (error: Throwable) {
-                val safe = (error as? AiClientException)?.safeMessage ?: "请求失败"
-                mutableState.update { it.copy(phase = AiPhase.Error(safe)) }
+                val safe = (error as? AiClientException)?.safeMessage ?: "请求失败，请稍后重试"
+                mutableState.update { current ->
+                    current.copy(
+                        chatTurns = current.chatTurns + AiChatTurn(role = AiChatRole.ASSISTANT, text = safe, isError = true),
+                        streamingText = "",
+                        sending = false,
+                        phase = AiPhase.Error(safe),
+                    )
+                }
+            } finally {
+                key?.fill('\u0000')
             }
+        }
+    }
+
+    fun retryLastQuestion() {
+        val state = mutableState.value
+        if (state.sending) return
+        val lastUserIndex = state.chatTurns.indexOfLast { it.role == AiChatRole.USER }
+        if (lastUserIndex < 0) return
+        val question = state.chatTurns[lastUserIndex].text
+        mutableState.update { it.copy(chatTurns = state.chatTurns.take(lastUserIndex)) }
+        sendQuestion(question)
+    }
+
+    fun newChat() {
+        cancel()
+        mutableState.update {
+            it.copy(
+                chatTurns = emptyList(),
+                streamingText = "",
+                sending = false,
+                phase = if (it.config.configured) AiPhase.Selecting else AiPhase.ConfigMissing,
+            )
         }
     }
 
@@ -217,8 +388,6 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cancel() { requestJob?.cancel(); requestJob = null }
-    fun retry() { mutableState.update { it.copy(phase = if (it.prepared.messages.isEmpty()) AiPhase.Selecting else AiPhase.Preview) } }
-    fun onLeave() = cancel()
     private fun cutoff(range: AiRange) = AiRangePolicy.cutoff(range, System.currentTimeMillis())
     override fun onCleared() { cancel(); super.onCleared() }
 }

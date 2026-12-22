@@ -3,6 +3,7 @@ package com.huimao.wechatnotifyevo
 import java.net.URI
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 const val AI_MAX_MESSAGES = 1000
 const val AI_MAX_CHARS = 50_000
@@ -42,6 +43,11 @@ data class AiPreparedPayload(
 
 object AiPromptBuilder {
     const val SYSTEM = "你是谨慎的消息摘要助手。输入来自通知捕获，可能不完整。只能依据输入，禁止编造。用中文输出：摘要、待办、重要决定、未回复事项；无法判断时明确说明。"
+    private const val PROMPT_HEADER = "以下是按会话分组的通知捕获原文（可能缺失上下文）：\n"
+    private val TIMESTAMP_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+
+    internal fun formatTimestamp(timestampMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        Instant.ofEpochMilli(timestampMillis).atZone(zone).format(TIMESTAMP_FORMAT)
 
     fun isEligible(message: StoredHistoryMessage): Boolean {
         if (!message.incoming || message.source != "wechat_evolved_notification") return false
@@ -51,34 +57,119 @@ object AiPromptBuilder {
         return placeholders.none { text.contains(it, ignoreCase = true) }
     }
 
-    fun prepare(messages: List<StoredHistoryMessage>, selectedIds: Set<String>): AiPreparedPayload {
+    fun prepare(
+        messages: List<StoredHistoryMessage>,
+        selectedIds: Set<String>,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): AiPreparedPayload {
         if (selectedIds.isEmpty()) return AiPreparedPayload(emptyList(), "", 0, 0)
         val sorted = messages.asSequence()
             .filter { it.conversationStableId in selectedIds && isEligible(it) }
             .sortedWith(compareBy<StoredHistoryMessage> { it.timestamp }.thenBy { it.id })
             .take(AI_MAX_MESSAGES)
         val accepted = mutableListOf<StoredHistoryMessage>()
-        val body = StringBuilder("以下是按会话和时间排列的通知捕获原文（可能缺失上下文）：\n")
+        val seenTitles = hashSetOf<String>()
+        var usedChars = PROMPT_HEADER.length
         for (message in sorted) {
-            val line = "[${message.timestamp}] ${message.title} | ${message.sender}: ${message.text}\n"
-            if (body.length + line.length > AI_MAX_CHARS) break
-            body.append(line)
+            val headerCost = if (message.title in seenTitles) 0 else ("## ${message.title}\n".length)
+            val line = "[${formatTimestamp(message.timestamp, zone)}] ${message.sender}: ${message.text}\n"
+            if (usedChars + headerCost + line.length > AI_MAX_CHARS) break
+            seenTitles += message.title
+            usedChars += headerCost + line.length
             accepted += message
         }
-        val ids = accepted.mapTo(linkedSetOf()) { it.conversationStableId }
+        if (accepted.isEmpty()) return AiPreparedPayload(emptyList(), "", 0, 0)
         // Newer captured notifications no longer carry the stable conversation id in their
         // title, so a stable-id-only header is meaningless for the model. Group lines by
-        // human-readable conversation title instead.
+        // human-readable conversation title instead, preserving all titles even on tied timestamps.
         val grouped = accepted.groupBy { it.title }
-            .toSortedMap(compareBy { title -> accepted.last { it.title == title }.timestamp })
-        val promptBody = buildString {
-            append("以下是按会话分组的通知捕获原文（可能缺失上下文）：\n")
+            .entries
+            .sortedWith(
+                compareBy<Map.Entry<String, List<StoredHistoryMessage>>> { it.value.last().timestamp }
+                    .thenBy { it.key }
+            )
+        val promptBody = buildString(usedChars) {
+            append(PROMPT_HEADER)
             grouped.forEach { (title, items) ->
                 append("## $title\n")
-                items.forEach { append("[${it.timestamp}] ${it.sender}: ${it.text}\n") }
+                items.forEach { append("[${formatTimestamp(it.timestamp, zone)}] ${it.sender}: ${it.text}\n") }
             }
         }
         return AiPreparedPayload(accepted, promptBody, grouped.size, promptBody.length)
+    }
+}
+
+enum class AiChatRole(val apiRole: String) {
+    USER("user"),
+    ASSISTANT("assistant"),
+}
+
+data class AiChatTurn(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val role: AiChatRole,
+    val text: String,
+    val timestamp: Long = System.currentTimeMillis(),
+    val isError: Boolean = false,
+)
+
+object AiChatPromptPolicy {
+    const val CHAT_SYSTEM = "你是微信通知进化内置的消息问答与摘要助手。你会收到用户本机通过通知捕获的微信消息记录（可能不完整，不包含未触发通知的内容）。只能依据提供的消息回答，禁止编造；若消息中无相关内容请直接说明。回答简洁清晰，可使用 Markdown 标题、加粗和清单。"
+
+    val QUICK_PROMPTS: List<String> = listOf(
+        "今天谁找过我？",
+        "总结今天的重点消息",
+        "提取待办和重要决定",
+        "有没有我可能漏回的消息？",
+    )
+
+    fun buildTurns(
+        contextPrompt: String,
+        history: List<AiChatTurn>,
+        userQuestion: String,
+        maxHistoryTurns: Int = 10,
+        maxTotalChars: Int = AI_MAX_CHARS + 8_000,
+    ): List<AiChatTurn> {
+        val question = userQuestion.trim()
+        require(question.isNotEmpty()) { "问题不能为空" }
+        val contextBlock = contextPrompt.trim().take(AI_MAX_CHARS)
+        val cleanHistory = history.filter { !it.isError && it.text.isNotBlank() }.takeLast(maxHistoryTurns)
+
+        val result = mutableListOf<AiChatTurn>()
+        val contextPrefix = if (contextBlock.isNotEmpty()) {
+            "$contextBlock\n\n---\n用户提问："
+        } else {
+            "（当前所选时间与会话范围内暂无已捕获的微信消息。）\n\n用户提问："
+        }
+
+        if (cleanHistory.isEmpty()) {
+            result += AiChatTurn(role = AiChatRole.USER, text = "$contextPrefix$question")
+            return result
+        }
+
+        val first = cleanHistory.first()
+        val tail = mutableListOf<AiChatTurn>()
+        if (first.role == AiChatRole.USER) {
+            result += first.copy(text = "$contextPrefix${first.text}")
+            tail += cleanHistory.drop(1)
+        } else {
+            result += AiChatTurn(role = AiChatRole.USER, text = "${contextPrefix}请基于以上消息回答后续问题。")
+            tail += cleanHistory
+        }
+        val latestUser = AiChatTurn(role = AiChatRole.USER, text = question)
+        val baseChars = result.sumOf { it.text.length } + latestUser.text.length
+        var remaining = (maxTotalChars - baseChars).coerceAtLeast(0)
+        val keptTail = mutableListOf<AiChatTurn>()
+        for (turn in tail.asReversed()) {
+            if (turn.text.length <= remaining) {
+                keptTail += turn
+                remaining -= turn.text.length
+            } else {
+                break
+            }
+        }
+        result += keptTail.asReversed()
+        result += latestUser
+        return result
     }
 }
 
@@ -96,9 +187,51 @@ object AiJson {
             "\"messages\":[{\"role\":\"system\",\"content\":\"${escape(system)}\"}," +
             "{\"role\":\"user\",\"content\":\"${escape(user)}\"}]}"
 
+    fun chatRequest(model: String, system: String, messages: List<AiChatTurn>, stream: Boolean): String = buildString {
+        append("{\"model\":\""); append(escape(model))
+        append("\",\"stream\":"); append(stream)
+        append(",\"temperature\":0.2,\"messages\":[")
+        append("{\"role\":\"system\",\"content\":\""); append(escape(system)); append("\"}")
+        messages.forEach { turn ->
+            append(",{\"role\":\""); append(turn.role.apiRole)
+            append("\",\"content\":\""); append(escape(turn.text)); append("\"}")
+        }
+        append("]}")
+    }
+
     fun responsesRequest(model: String, system: String, user: String): String =
         "{\"model\":\"${escape(model)}\",\"stream\":false,\"instructions\":\"${escape(system)}\"," +
             "\"input\":\"${escape(user)}\"}"
+
+    fun responsesChatRequest(model: String, system: String, messages: List<AiChatTurn>, stream: Boolean): String = buildString {
+        append("{\"model\":\""); append(escape(model))
+        append("\",\"stream\":"); append(stream)
+        append(",\"instructions\":\""); append(escape(system))
+        append("\",\"input\":[")
+        messages.forEachIndexed { index, turn ->
+            if (index > 0) append(',')
+            append("{\"role\":\""); append(turn.role.apiRole)
+            append("\",\"content\":\""); append(escape(turn.text)); append("\"}")
+        }
+        append("]}")
+    }
+
+    /** Extracts choices[0].delta.content from a Chat Completions SSE chunk. */
+    fun chatDeltaContent(json: String): String? {
+        val choices = json.indexOf("\"choices\"")
+        if (choices < 0) return null
+        val deltaObj = objectSlice(json, "delta", choices) ?: return null
+        return stringValue(deltaObj, "content", 0)?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Extracts output text delta from a Responses API SSE event. */
+    fun responsesDeltaContent(json: String): String? {
+        val type = stringValue(json, "type", 0) ?: return null
+        if (type == "response.output_text.delta") {
+            return stringValue(json, "delta", 0)?.takeIf { it.isNotEmpty() }
+        }
+        return null
+    }
 
     fun responsesContent(json: String): String {
         val output = json.indexOf("\"output\"")
@@ -130,6 +263,34 @@ object AiJson {
             from = key + 4
         }
         return result.distinct()
+    }
+
+    private fun objectSlice(json: String, keyName: String, start: Int): String? {
+        val key = json.indexOf("\"$keyName\"", start)
+        if (key < 0) return null
+        var i = json.indexOf(':', key) + 1
+        while (i > 0 && i < json.length && json[i].isWhitespace()) i++
+        if (i <= 0 || i >= json.length || json[i] != '{') return null
+        val open = i
+        var depth = 0
+        var inString = false
+        while (i < json.length) {
+            val c = json[i++]
+            if (inString) {
+                if (c == '\\') { i++; continue }
+                if (c == '"') inString = false
+            } else {
+                when (c) {
+                    '"' -> inString = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) return json.substring(open, i)
+                    }
+                }
+            }
+        }
+        return null
     }
 
     private fun stringValue(json: String, keyName: String, start: Int): String? {

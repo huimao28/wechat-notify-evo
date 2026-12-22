@@ -29,11 +29,29 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
             val settings = HistoryPreferences.snapshot(app)
             val stats = repository.stats()
             val page = if (settings.enabled) repository.conversationPage(cutoff(current.range), HISTORY_PAGE_SIZE) else emptyList()
-            Triple(settings, stats, page)
-        }.onSuccess { (settings, stats, page) ->
+            val today = if (settings.enabled) {
+                if (current.range == HistoryRange.TODAY) page
+                else repository.conversationPage(cutoff(HistoryRange.TODAY), 50)
+            } else emptyList()
+            listOf(settings, stats, page, today)
+        }.onSuccess { result ->
+            @Suppress("UNCHECKED_CAST")
+            val settings = result[0] as HistorySettingsSnapshot
+            val stats = result[1] as HistoryStats
+            @Suppress("UNCHECKED_CAST")
+            val page = result[2] as List<ConversationHistorySummary>
+            @Suppress("UNCHECKED_CAST")
+            val today = result[3] as List<ConversationHistorySummary>
             mutableState.update {
-                it.copy(settings = settings, stats = stats, conversations = page,
-                    hasMoreConversations = page.size == HISTORY_PAGE_SIZE, loading = false, error = null)
+                it.copy(
+                    settings = settings,
+                    stats = stats,
+                    conversations = page,
+                    todayConversations = today,
+                    hasMoreConversations = page.size == HISTORY_PAGE_SIZE,
+                    loading = false,
+                    error = null,
+                )
             }
         }.onFailure(::showError)
     }

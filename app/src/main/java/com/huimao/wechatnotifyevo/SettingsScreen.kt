@@ -924,7 +924,7 @@ private fun Context.findActivity(): Activity? {
     return current as? Activity
 }
 
-private fun isListenerGranted(context: Context): Boolean {
+internal fun isListenerGranted(context: Context): Boolean {
     val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
         ?: return false
     val component = ComponentName(context, WeChatListenerService::class.java).flattenToString()

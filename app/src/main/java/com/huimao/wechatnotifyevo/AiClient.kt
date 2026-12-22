@@ -3,7 +3,11 @@ package com.huimao.wechatnotifyevo
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -18,6 +22,13 @@ class AiClientException(val safeMessage: String) : IOException(safeMessage)
 
 interface AiCompletionClient {
     suspend fun complete(config: AiConfig, apiKey: CharArray, userPrompt: String): String
+    suspend fun chat(
+        config: AiConfig,
+        apiKey: CharArray,
+        systemPrompt: String,
+        messages: List<AiChatTurn>,
+        onDelta: ((String) -> Unit)? = null,
+    ): String = complete(config, apiKey, messages.lastOrNull()?.text.orEmpty())
 }
 
 class AiModelsClient(private val client: OkHttpClient = OkHttpAiCompletionClient.secureClient(), private val validate: (String) -> Result<AiEndpoint> = AiEndpointValidator::validate) {
@@ -26,11 +37,13 @@ class AiModelsClient(private val client: OkHttpClient = OkHttpAiCompletionClient
         val key = apiKey.concatToString()
         val request = try { Request.Builder().url(url.url).header("Authorization", "Bearer $key").header("Accept", "application/json").get().build() } finally { apiKey.fill('\u0000') }
         val response = try { client.newCall(request).await() } catch (_: IOException) { throw AiClientException("网络请求失败或超时") }
-        return response.use {
-            if (!it.isSuccessful) throw AiClientException("服务返回 HTTP ${it.code}")
-            val body = it.body.source().readUpTo(AI_MAX_RESPONSE_BYTES + 1)
-            if (body.size > AI_MAX_RESPONSE_BYTES) throw AiClientException("响应超过 2MB 限制")
-            runCatching { AiJson.modelIds(body.toString(Charsets.UTF_8)) }.getOrElse { throw AiClientException("模型列表格式无效") }
+        return withContext(Dispatchers.IO) {
+            response.use {
+                if (!it.isSuccessful) throw AiClientException("服务返回 HTTP ${it.code}")
+                val body = it.body.source().readUpTo(AI_MAX_RESPONSE_BYTES + 1)
+                if (body.size > AI_MAX_RESPONSE_BYTES) throw AiClientException("响应超过 2MB 限制")
+                runCatching { AiJson.modelIds(body.toString(Charsets.UTF_8)) }.getOrElse { throw AiClientException("模型列表格式无效") }
+            }
         }
     }
 }
@@ -66,7 +79,85 @@ class OkHttpAiCompletionClient(
         val response = try { client.newCall(request).await() }
             catch (e: AiClientException) { throw e }
             catch (_: IOException) { throw AiClientException("网络请求失败或超时") }
-        return response.use { readResponse(it, config.apiMode) }
+        return withContext(Dispatchers.IO) { response.use { readResponse(it, config.apiMode) } }
+    }
+
+    override suspend fun chat(
+        config: AiConfig,
+        apiKey: CharArray,
+        systemPrompt: String,
+        messages: List<AiChatTurn>,
+        onDelta: ((String) -> Unit)?,
+    ): String {
+        require(messages.isNotEmpty()) { "消息不能为空" }
+        val endpoint = validate(config.endpoint).getOrElse { throw AiClientException("端点配置无效") }
+        require(config.model.isNotBlank()) { "模型未配置" }
+        val stream = onDelta != null
+        val keyString = apiKey.concatToString()
+        val json = when (config.apiMode) {
+            AiApiMode.CHAT_COMPLETIONS -> AiJson.chatRequest(config.model, systemPrompt, messages, stream)
+            AiApiMode.RESPONSES -> AiJson.responsesChatRequest(config.model, systemPrompt, messages, stream)
+        }
+        val request = try {
+            Request.Builder().url(endpoint.url)
+                .header("Authorization", "Bearer $keyString")
+                .header("Accept", if (stream) "text/event-stream, application/json" else "application/json")
+                .post(json.toRequestBody(JSON)).build()
+        } finally { apiKey.fill('\u0000') }
+        val response = try { client.newCall(request).await() }
+            catch (e: AiClientException) { throw e }
+            catch (_: IOException) { throw AiClientException("网络请求失败或超时") }
+        return withContext(Dispatchers.IO) {
+            response.use { res ->
+                if (!res.isSuccessful) throw AiClientException("服务返回 HTTP ${res.code}")
+                val contentType = res.header("Content-Type").orEmpty()
+                if (stream && contentType.contains("text/event-stream", ignoreCase = true)) {
+                    readSseResponse(res, config.apiMode, onDelta)
+                } else {
+                    val full = readResponse(res, config.apiMode)
+                    onDelta?.invoke(full)
+                    full
+                }
+            }
+        }
+    }
+
+    private suspend fun readSseResponse(
+        response: Response,
+        mode: AiApiMode,
+        onDelta: ((String) -> Unit)?,
+    ): String {
+        val source = response.body.source()
+        val out = StringBuilder()
+        var totalBytes = 0L
+        var completedFallback: String? = null
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val line = try { source.readUtf8Line() } catch (_: IOException) {
+                if (out.isNotEmpty()) break
+                throw AiClientException("流式传输中断")
+            } ?: break
+            totalBytes += line.length + 1
+            if (totalBytes > AI_MAX_RESPONSE_BYTES) throw AiClientException("响应超过 2MB 限制")
+            val trimmed = line.trim()
+            if (!trimmed.startsWith("data:")) continue
+            val payload = trimmed.removePrefix("data:").trim()
+            if (payload.isEmpty() || payload == "[DONE]") continue
+            val delta = when (mode) {
+                AiApiMode.CHAT_COMPLETIONS -> AiJson.chatDeltaContent(payload)
+                AiApiMode.RESPONSES -> AiJson.responsesDeltaContent(payload)
+            }
+            if (!delta.isNullOrEmpty()) {
+                out.append(delta)
+                onDelta?.invoke(delta)
+            } else if (mode == AiApiMode.RESPONSES && payload.contains("\"response.completed\"")) {
+                completedFallback = runCatching { AiJson.responsesContent(payload) }.getOrNull()
+            }
+        }
+        val finalText = out.toString().ifBlank { completedFallback.orEmpty() }
+        if (finalText.isBlank()) throw AiClientException("服务返回空回复")
+        if (out.isEmpty() && completedFallback != null) onDelta?.invoke(completedFallback)
+        return finalText
     }
 
     private fun readResponse(response: Response, mode: AiApiMode): String {
@@ -88,7 +179,7 @@ class OkHttpAiCompletionClient(
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(75, TimeUnit.SECONDS)
+            .callTimeout(120, TimeUnit.SECONDS)
             .followRedirects(false)
             .followSslRedirects(false)
             .build()

@@ -62,10 +62,84 @@ class AiCoreTest {
         val result = AiPromptBuilder.prepare(
             listOf(message(1, "早上好"), message(2, "晚上好")),
             setOf("a"),
+            zone = java.time.ZoneOffset.UTC,
         )
         assertTrue(result.prompt.contains("## 会话"))
         assertFalse(result.prompt.contains("[a]"))
+        assertTrue(result.prompt.contains("[1970-01-01 00:00] 发送者: 早上好"))
         assertTrue(result.prompt.contains("早上好") && result.prompt.contains("晚上好"))
+    }
+
+    @Test fun promptFormatsTimestampsAndKeepsTiedConversations() {
+        val ts = 1_766_389_800_000L // 2025-12-22 07:50 UTC
+        val first = StoredHistoryMessage(1, "a", "工作群", "张三", "发版了", ts, "GROUP", true, "wechat_evolved_notification")
+        val second = StoredHistoryMessage(2, "b", "家人群", "妈妈", "回家吃饭", ts, "GROUP", true, "wechat_evolved_notification")
+        val result = AiPromptBuilder.prepare(listOf(first, second), setOf("a", "b"), zone = java.time.ZoneOffset.UTC)
+        assertEquals(2, result.conversationCount)
+        assertTrue(result.prompt.contains("## 工作群"))
+        assertTrue(result.prompt.contains("## 家人群"))
+        assertTrue(result.prompt.contains("[2025-12-22 07:50] 张三: 发版了"))
+        assertTrue(result.prompt.contains("[2025-12-22 07:50] 妈妈: 回家吃饭"))
+        assertFalse(result.prompt.contains(ts.toString()))
+    }
+
+    @Test fun promptStrictlyEnforcesMaxCharsAcrossManyConversations() {
+        val longBody = "测".repeat(200)
+        val many = (1..400).map { i ->
+            StoredHistoryMessage(
+                i.toLong(),
+                "id-$i",
+                "超长会话标题-$i",
+                "发送者",
+                longBody,
+                1_766_389_800_000L + i * 1000L,
+                "DIRECT",
+                true,
+                "wechat_evolved_notification",
+            )
+        }
+        val result = AiPromptBuilder.prepare(many, many.mapTo(hashSetOf()) { it.conversationStableId }, zone = java.time.ZoneOffset.UTC)
+        assertTrue(result.messages.isNotEmpty())
+        assertEquals(result.prompt.length, result.characterCount)
+        assertTrue(result.characterCount <= AI_MAX_CHARS)
+    }
+
+    @Test fun multiTurnChatEmbedsContextOnceAndSkipsErrors() {
+        val history = listOf(
+            AiChatTurn(role = AiChatRole.USER, text = "今天谁找我？"),
+            AiChatTurn(role = AiChatRole.ASSISTANT, text = "张三找过你。"),
+            AiChatTurn(role = AiChatRole.ASSISTANT, text = "网络超时", isError = true),
+        )
+        val turns = AiChatPromptPolicy.buildTurns("## 张三\n[2026-12-22 10:00] 张三: 下午开会", history, "几点开会？")
+        assertEquals(3, turns.size)
+        assertEquals(AiChatRole.USER, turns[0].role)
+        assertTrue(turns[0].text.contains("## 张三"))
+        assertTrue(turns[0].text.contains("今天谁找我？"))
+        assertEquals("张三找过你。", turns[1].text)
+        assertEquals("几点开会？", turns[2].text)
+        assertFalse(turns.any { it.text.contains("网络超时") })
+    }
+
+    @Test fun sseDeltaParsersExtractOnlyTextContent() {
+        val chatChunk = """{"choices":[{"delta":{"role":"assistant","reasoning_content":"思考中","content":"你好"}}]}"""
+        assertEquals("你好", AiJson.chatDeltaContent(chatChunk))
+        val reasoningOnly = """{"choices":[{"delta":{"reasoning_content":"思考中","content":null}}]}"""
+        assertNull(AiJson.chatDeltaContent(reasoningOnly))
+        val responsesChunk = """{"type":"response.output_text.delta","delta":"世界"}"""
+        assertEquals("世界", AiJson.responsesDeltaContent(responsesChunk))
+        val responsesOther = """{"type":"response.created","delta":"ignore"}"""
+        assertNull(AiJson.responsesDeltaContent(responsesOther))
+    }
+
+    @Test fun homeGreetingPolicyFormatsDateAndTimeOfDay() {
+        val zone = java.time.ZoneOffset.UTC
+        val tuesdayAfternoon = java.time.ZonedDateTime.of(2026, 12, 22, 15, 46, 0, 0, zone).toInstant().toEpochMilli()
+        assertEquals("2026年12月22日星期二", HomeGreetingPolicy.dateHeader(tuesdayAfternoon, zone))
+        assertEquals("下午好", HomeGreetingPolicy.greeting(tuesdayAfternoon, zone))
+        val morning = java.time.ZonedDateTime.of(2026, 12, 22, 8, 30, 0, 0, zone).toInstant().toEpochMilli()
+        assertEquals("早上好", HomeGreetingPolicy.greeting(morning, zone))
+        val evening = java.time.ZonedDateTime.of(2026, 12, 22, 21, 0, 0, 0, zone).toInstant().toEpochMilli()
+        assertEquals("晚上好", HomeGreetingPolicy.greeting(evening, zone))
     }
 
     private fun sampleMessages(count: Int) = (0 until count).map { message(it.toLong(), "消息$it") }

@@ -41,6 +41,7 @@ data class HistoryUiState(
     val stats: HistoryStats = HistoryStats(0, 0),
     val range: HistoryRange = HistoryRange.DAYS_7,
     val conversations: List<ConversationHistorySummary> = emptyList(),
+    val todayConversations: List<ConversationHistorySummary> = emptyList(),
     val hasMoreConversations: Boolean = false,
     val detailStableId: String? = null,
     val detailMessages: List<StoredHistoryMessage> = emptyList(),
