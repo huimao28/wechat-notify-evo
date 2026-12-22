@@ -42,6 +42,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AppSettingsAlt
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatterySaver
@@ -49,8 +50,10 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
@@ -174,6 +177,10 @@ private fun SettingsHomeContent(
     onOpenAbout: () -> Unit,
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    val projectUrl = stringResource(R.string.about_project_url)
+    val websiteUrl = stringResource(R.string.about_website_url)
+    val sponsorUrl = stringResource(R.string.about_sponsor_url)
     val pageBg = settingsPageBackground()
     val cardBg = settingsCardContainer()
     Scaffold(
@@ -296,6 +303,7 @@ private fun SettingsHomeContent(
                 query.isEmpty() || (it.title + it.summary + it.keywords).contains(query, true)
             }
             val showAbout = query.isEmpty() || "关于 版本 许可 开源 致谢".contains(query, true)
+            val showDeveloper = query.isEmpty() || "开发者 支持 github 官网 官方网站 sponsor 赞助 huimaotech".contains(query, true)
 
             if (filtered.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -325,7 +333,39 @@ private fun SettingsHomeContent(
                     )
                 }
             }
-            if (filtered.isEmpty() && !showAbout) {
+            if (showDeveloper) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column {
+                            SettingsGroupHeader(stringResource(R.string.settings_developer_section_title))
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                SettingsCategoryRow(
+                                    title = stringResource(R.string.about_github_title),
+                                    summary = stringResource(R.string.about_github_host),
+                                    icon = Icons.Default.Code,
+                                    color = Color(0xFF1A73E8),
+                                    shape = settingsGroupItemShape(0, 2),
+                                    external = true,
+                                    onClick = { context.openWebUrl(projectUrl) },
+                                )
+                                SettingsCategoryRow(
+                                    title = stringResource(R.string.about_website_title),
+                                    summary = stringResource(R.string.about_website_host),
+                                    icon = Icons.Default.Language,
+                                    color = Color(0xFF007B83),
+                                    shape = settingsGroupItemShape(1, 2),
+                                    external = true,
+                                    onClick = { context.openWebUrl(websiteUrl) },
+                                )
+                            }
+                        }
+                        SponsorHighlightCard(
+                            onClick = { context.openWebUrl(sponsorUrl) },
+                        )
+                    }
+                }
+            }
+            if (filtered.isEmpty() && !showAbout && !showDeveloper) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
@@ -861,6 +901,7 @@ private fun SettingsCategoryRow(
     icon: ImageVector,
     color: Color,
     shape: Shape,
+    external: Boolean = false,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -882,9 +923,10 @@ private fun SettingsCategoryRow(
             leadingContent = { SettingsIcon(icon, color) },
             trailingContent = {
                 Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
+                    imageVector = if (external) Icons.AutoMirrored.Filled.OpenInNew else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = if (external) "在外部打开" else null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = if (external) Modifier.size(18.dp) else Modifier,
                 )
             },
             colors = transparentListItemColors(),

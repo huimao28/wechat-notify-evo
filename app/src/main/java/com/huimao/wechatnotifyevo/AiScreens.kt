@@ -1094,7 +1094,7 @@ private fun ScopeSheetContent(
 }
 
 @Composable
-private fun AiDateRangePickerDialog(
+internal fun AiDateRangePickerDialog(
     initialRange: AiCustomDateRange?,
     onDismiss: () -> Unit,
     onConfirm: (LocalDate, LocalDate) -> Unit,

@@ -162,6 +162,8 @@ private fun AppContent(
                 HistoryScreen(
                     state = historyState,
                     onBack = ::navigateBack,
+                    onRange = historyViewModel::setRange,
+                    onCustomDateRange = historyViewModel::setCustomDateRange,
                     onOpen = { id ->
                         historyViewModel.openConversation(id)
                         openDetail(HistoryDetailRoute(id))

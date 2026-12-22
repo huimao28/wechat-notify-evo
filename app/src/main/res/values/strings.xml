@@ -23,6 +23,15 @@
     <string name="about_project_title">项目地址</string>
     <string name="about_project_url">https://github.com/huimao28/wechat-notify-evo</string>
     <string name="about_project_summary">在浏览器中查看项目仓库</string>
+    <string name="about_github_title">GitHub</string>
+    <string name="about_github_host">github.com</string>
+    <string name="about_website_title">官方网站</string>
+    <string name="about_website_url">https://huimaotech.com/</string>
+    <string name="about_website_host">huimaotech.com</string>
+    <string name="about_sponsor_title">Sponsor</string>
+    <string name="about_sponsor_url">https://huimaotech.com/sponsor/</string>
+    <string name="about_sponsor_summary">支持持续开发 · huimaotech.com</string>
+    <string name="settings_developer_section_title">开发者与支持</string>
     <string name="about_license_title">开源许可</string>
     <string name="about_license_summary">GNU GPL v3.0 only（GPL-3.0-only）。点击查看完整许可文本；对应源码与第三方声明可从上方项目地址获取。</string>
     <string name="about_license_url">https://github.com/huimao28/wechat-notify-evo/blob/main/LICENSE</string>

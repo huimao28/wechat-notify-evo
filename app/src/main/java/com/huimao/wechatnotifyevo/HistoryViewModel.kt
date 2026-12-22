@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 class HistoryViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application.applicationContext
@@ -22,12 +23,28 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
 
     fun onResume() = refresh()
 
+    fun setRange(range: HistoryRange) {
+        if (mutableState.value.range == range && range != HistoryRange.CUSTOM) return
+        mutableState.update { it.copy(range = range) }
+        refresh()
+    }
+
+    fun setCustomDateRange(startDate: LocalDate, endDate: LocalDate) {
+        val normalized = AiCustomDateRange(startDate, endDate).normalized()
+        mutableState.update { it.copy(range = HistoryRange.CUSTOM, customDateRange = normalized) }
+        refresh()
+    }
+
     fun refresh() = viewModelScope.launch {
         mutableState.update { it.copy(loading = true, error = null) }
+        val currentState = mutableState.value
+        val window = timeWindow(currentState)
         runCatching {
             val settings = HistoryPreferences.snapshot(app)
             val stats = repository.stats()
-            val page = if (settings.enabled) repository.conversationPage(0L, HISTORY_PAGE_SIZE) else emptyList()
+            val page = if (settings.enabled) {
+                repository.conversationPageInRange(window.startMillis, window.endExclusiveMillis, HISTORY_CONVERSATION_PAGE_SIZE)
+            } else emptyList()
             val today = if (settings.enabled) {
                 repository.conversationPage(cutoff(HistoryRange.TODAY), 50)
             } else emptyList()
@@ -46,7 +63,7 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
                     stats = stats,
                     conversations = page,
                     todayConversations = today,
-                    hasMoreConversations = page.size == HISTORY_PAGE_SIZE,
+                    hasMoreConversations = page.size == HISTORY_CONVERSATION_PAGE_SIZE,
                     loading = false,
                     error = null,
                 )
@@ -57,9 +74,25 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
     fun loadMoreConversations() = viewModelScope.launch {
         val current = mutableState.value
         if (current.loading || !current.hasMoreConversations) return@launch
+        val window = timeWindow(current)
         mutableState.update { it.copy(loading = true) }
-        runCatching { repository.conversationPage(0L, HISTORY_PAGE_SIZE, current.conversations.size) }
-            .onSuccess { page -> mutableState.update { it.copy(conversations = it.conversations + page, hasMoreConversations = page.size == HISTORY_PAGE_SIZE, loading = false) } }
+        runCatching {
+            repository.conversationPageInRange(
+                window.startMillis,
+                window.endExclusiveMillis,
+                HISTORY_CONVERSATION_PAGE_SIZE,
+                current.conversations.size,
+            )
+        }
+            .onSuccess { page ->
+                mutableState.update {
+                    it.copy(
+                        conversations = it.conversations + page,
+                        hasMoreConversations = page.size == HISTORY_CONVERSATION_PAGE_SIZE,
+                        loading = false,
+                    )
+                }
+            }
             .onFailure(::showError)
     }
 
@@ -74,8 +107,17 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
         val current = mutableState.value
         val id = current.detailStableId ?: return@launch
         if (current.loading || !current.hasMoreMessages) return@launch
+        val window = timeWindow(current)
         mutableState.update { it.copy(loading = true, error = null) }
-        runCatching { repository.conversationMessages(id, 0L, HISTORY_PAGE_SIZE, current.detailMessages.size) }
+        runCatching {
+            repository.conversationMessagesInRange(
+                id,
+                window.startMillis,
+                window.endExclusiveMillis,
+                HISTORY_PAGE_SIZE,
+                current.detailMessages.size,
+            )
+        }
             .onSuccess { page -> mutableState.update { it.copy(detailMessages = it.detailMessages + page, hasMoreMessages = page.size == HISTORY_PAGE_SIZE, loading = false) } }
             .onFailure(::showError)
     }
@@ -117,5 +159,7 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun cutoff(range: HistoryRange) = HistoryRangePolicy.cutoff(range, System.currentTimeMillis())
+    private fun timeWindow(state: HistoryUiState): AiTimeWindow =
+        HistoryRangePolicy.window(state.range, state.customDateRange, System.currentTimeMillis())
     private fun showError(error: Throwable) = mutableState.update { it.copy(loading = false, error = HistoryUiStatePolicy.mapError(error)) }
 }

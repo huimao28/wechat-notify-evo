@@ -36,9 +36,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DataUsage
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AlertDialog
@@ -56,6 +59,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -88,6 +92,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import java.text.DateFormat
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Date
@@ -589,14 +594,38 @@ fun HistoryScreen(
     onOpen: (String) -> Unit,
     onLoadMore: () -> Unit,
     onClear: () -> Unit,
+    onRange: (HistoryRange) -> Unit = {},
+    onCustomDateRange: (LocalDate, LocalDate) -> Unit = { _, _ -> },
 ) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    val filteredConversations = remember(state.conversations, searchQuery) {
+        AiConversationFilterPolicy.filter(state.conversations, searchQuery)
+    }
+    val pageBg = settingsPageBackground()
+    val cardBg = settingsCardContainer()
+
     if (confirmClear) ConfirmDialog("清空所有本地记录？", "此操作不可撤销。加密数据库中的全部消息会被删除。", "清空", { confirmClear = false; onClear() }, { confirmClear = false })
+    if (showDatePicker) {
+        AiDateRangePickerDialog(
+            initialRange = state.customDateRange,
+            onDismiss = { showDatePicker = false },
+            onConfirm = { start, end ->
+                showDatePicker = false
+                onCustomDateRange(start, end)
+            },
+        )
+    }
+
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = pageBg,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = pageBg,
+                    scrolledContainerColor = pageBg,
+                ),
                 title = { Text("消息记录", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -615,24 +644,91 @@ fun HistoryScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
-                top = inner.calculateTopPadding() + 8.dp,
+                top = inner.calculateTopPadding() + 6.dp,
                 end = 16.dp,
                 bottom = inner.calculateBottomPadding() + 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (state.settings.enabled) {
+                item(key = "controls", contentType = "controls") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("搜索会话名称") },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Default.Close, contentDescription = "清除搜索")
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = CircleShape,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = cardBg,
+                                unfocusedContainerColor = cardBg,
+                                unfocusedBorderColor = Color.Transparent,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                            ),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                HistoryRange.ALL,
+                                HistoryRange.TODAY,
+                                HistoryRange.DAYS_7,
+                                HistoryRange.DAYS_30,
+                            ).forEach { range ->
+                                ExpressiveFilterPill(
+                                    label = range.label,
+                                    selected = state.range == range,
+                                    onClick = { onRange(range) },
+                                )
+                            }
+                            val customLabel = if (state.range == HistoryRange.CUSTOM && state.customDateRange != null) {
+                                state.rangeLabel
+                            } else {
+                                HistoryRange.CUSTOM.label
+                            }
+                            ExpressiveFilterPill(
+                                label = customLabel,
+                                selected = state.range == HistoryRange.CUSTOM,
+                                leadingIcon = Icons.Default.DateRange,
+                                onClick = { showDatePicker = true },
+                            )
+                        }
+                    }
+                }
+            }
             state.error?.let { error -> item(key = "error", contentType = "error") { CryptoErrorCard(error, onClear) } }
             if (!state.settings.enabled) {
                 item(key = "off", contentType = "empty") { EmptyCard("本地记录未开启", "前往设置或首页开启后，才会从新的进化通知开始记录。已有通知不会补录。") }
             } else if (state.conversations.isEmpty() && !state.loading && state.error == null) {
-                item(key = "empty", contentType = "empty") { EmptyCard("暂无记录", "还没有捕获到会话。") }
+                item(key = "empty", contentType = "empty") {
+                    EmptyCard(
+                        title = "暂无记录",
+                        body = if (state.range == HistoryRange.ALL) "还没有捕获到会话。" else "所选时间范围（${state.rangeLabel}）内暂无已捕获会话。",
+                    )
+                }
+            } else if (filteredConversations.isEmpty() && searchQuery.isNotBlank() && state.error == null) {
+                item(key = "empty-search", contentType = "empty") {
+                    EmptyCard("未找到匹配会话", "当前范围内没有包含「${searchQuery.trim()}」的会话。")
+                }
             }
-            items(state.conversations, key = { it.stableId }, contentType = { "conversation" }) { conversation ->
+            items(filteredConversations, key = { it.stableId }, contentType = { "conversation" }) { conversation ->
                 val formatter = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
                 Surface(
                     onClick = { onOpen(conversation.stableId) },
                     shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    color = cardBg,
                     modifier = Modifier.fillMaxWidth().semantics { role = Role.Button },
                 ) {
                     Row(

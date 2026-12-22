@@ -4,15 +4,46 @@ import java.time.Instant
 import java.time.ZoneId
 
 const val HISTORY_PAGE_SIZE = 30
+const val HISTORY_CONVERSATION_PAGE_SIZE = 200
 
-enum class HistoryRange(val label: String) { TODAY("今天"), DAYS_7("7天"), DAYS_30("30天") }
+enum class HistoryRange(val label: String) {
+    ALL("全部"),
+    TODAY("今天"),
+    DAYS_7("7天"),
+    DAYS_30("30天"),
+    CUSTOM("自定义日期"),
+}
 
 object HistoryRangePolicy {
     fun cutoff(range: HistoryRange, now: Long, zoneId: ZoneId = ZoneId.systemDefault()): Long = when (range) {
+        HistoryRange.ALL, HistoryRange.CUSTOM -> 0L
         HistoryRange.TODAY -> Instant.ofEpochMilli(now).atZone(zoneId).toLocalDate()
             .atStartOfDay(zoneId).toInstant().toEpochMilli()
         HistoryRange.DAYS_7 -> now - 7L * 24 * 60 * 60 * 1000
         HistoryRange.DAYS_30 -> now - 30L * 24 * 60 * 60 * 1000
+    }
+
+    fun window(
+        range: HistoryRange,
+        customDateRange: AiCustomDateRange?,
+        now: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): AiTimeWindow {
+        if (range == HistoryRange.CUSTOM && customDateRange != null) {
+            return AiRangePolicy.window(AiRange.CUSTOM, customDateRange, now, zoneId)
+        }
+        return AiTimeWindow(startMillis = cutoff(range, now, zoneId), endExclusiveMillis = null)
+    }
+
+    fun label(
+        range: HistoryRange,
+        customDateRange: AiCustomDateRange?,
+        now: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): String = if (range == HistoryRange.CUSTOM && customDateRange != null) {
+        AiRangePolicy.label(AiRange.CUSTOM, customDateRange, now, zoneId)
+    } else {
+        range.label
     }
 }
 
@@ -46,7 +77,8 @@ object MaxRowsSelection {
 data class HistoryUiState(
     val settings: HistorySettingsSnapshot = HistorySettingsSnapshot(),
     val stats: HistoryStats = HistoryStats(0, 0),
-    val range: HistoryRange = HistoryRange.DAYS_7,
+    val range: HistoryRange = HistoryRange.ALL,
+    val customDateRange: AiCustomDateRange? = null,
     val conversations: List<ConversationHistorySummary> = emptyList(),
     val todayConversations: List<ConversationHistorySummary> = emptyList(),
     val hasMoreConversations: Boolean = false,
@@ -55,4 +87,7 @@ data class HistoryUiState(
     val hasMoreMessages: Boolean = false,
     val loading: Boolean = true,
     val error: HistoryUiError? = null,
-)
+) {
+    val rangeLabel: String
+        get() = HistoryRangePolicy.label(range, customDateRange)
+}

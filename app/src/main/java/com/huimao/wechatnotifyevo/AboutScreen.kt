@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -31,7 +33,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,9 +49,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -63,6 +70,8 @@ fun AboutScreen(onBack: (() -> Unit)? = null) {
         }.getOrNull().orEmpty()
     }
     val projectUrl = stringResource(R.string.about_project_url)
+    val websiteUrl = stringResource(R.string.about_website_url)
+    val sponsorUrl = stringResource(R.string.about_sponsor_url)
     val licenseUrl = stringResource(R.string.about_license_url)
     val pageBg = settingsPageBackground()
 
@@ -161,40 +170,60 @@ fun AboutScreen(onBack: (() -> Unit)? = null) {
             }
 
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column {
-                    SettingsGroupHeader("项目与开源")
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        SettingsActionTile(
-                            title = stringResource(R.string.about_project_title),
-                            summary = projectUrl,
-                            leadingIcon = Icons.Default.Code,
-                            shape = settingsGroupItemShape(0, 2),
-                            trailing = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            },
-                            onClick = { context.openWebUrl(projectUrl) },
-                        )
-                        SettingsActionTile(
-                            title = stringResource(R.string.about_license_title),
-                            summary = stringResource(R.string.about_license_summary),
-                            leadingIcon = Icons.Default.Gavel,
-                            shape = settingsGroupItemShape(1, 2),
-                            trailing = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            },
-                            onClick = { context.openWebUrl(licenseUrl) },
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column {
+                        SettingsGroupHeader("项目与开源")
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            SettingsActionTile(
+                                title = stringResource(R.string.about_project_title),
+                                summary = projectUrl,
+                                leadingIcon = Icons.Default.Code,
+                                shape = settingsGroupItemShape(0, 3),
+                                trailing = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                onClick = { context.openWebUrl(projectUrl) },
+                            )
+                            SettingsActionTile(
+                                title = stringResource(R.string.about_website_title),
+                                summary = stringResource(R.string.about_website_host),
+                                leadingIcon = Icons.Default.Language,
+                                shape = settingsGroupItemShape(1, 3),
+                                trailing = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                onClick = { context.openWebUrl(websiteUrl) },
+                            )
+                            SettingsActionTile(
+                                title = stringResource(R.string.about_license_title),
+                                summary = stringResource(R.string.about_license_summary),
+                                leadingIcon = Icons.Default.Gavel,
+                                shape = settingsGroupItemShape(2, 3),
+                                trailing = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                onClick = { context.openWebUrl(licenseUrl) },
+                            )
+                        }
                     }
+                    SponsorHighlightCard(
+                        onClick = { context.openWebUrl(sponsorUrl) },
+                    )
                 }
             }
 
@@ -229,6 +258,61 @@ fun AboutScreen(onBack: (() -> Unit)? = null) {
     }
 }
 
+@Composable
+internal fun SponsorHighlightCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dark = isSystemInDarkTheme()
+    val containerColor = if (dark) Color(0xFF593315) else Color(0xFFFFE0C2)
+    val contentColor = if (dark) Color(0xFFFFC48A) else Color(0xFF9A4E00)
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        color = containerColor,
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { role = Role.Button },
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 72.dp)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Favorite,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(28.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.about_sponsor_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor,
+                )
+                Text(
+                    text = stringResource(R.string.about_sponsor_summary),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = contentColor.copy(alpha = 0.85f),
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
 @Preview(name = "About - Phone", widthDp = 412, heightDp = 892, showBackground = true)
 @Preview(name = "About - Tablet", widthDp = 840, heightDp = 900, showBackground = true)
 @Composable
@@ -238,7 +322,7 @@ private fun AboutScreenPreview() {
     }
 }
 
-private fun Context.openWebUrl(url: String) {
+internal fun Context.openWebUrl(url: String) {
     try {
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     } catch (_: ActivityNotFoundException) {
