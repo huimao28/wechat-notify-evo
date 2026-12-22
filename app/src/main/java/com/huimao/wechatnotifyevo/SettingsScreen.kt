@@ -15,6 +15,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -378,83 +379,95 @@ private fun SettingsScreen(
     fun goHome() { pageName = SettingsPage.HOME.name }
     BackHandler(enabled = page != SettingsPage.HOME, onBack = ::goHome)
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            if (page != SettingsPage.HOME) {
-                TopAppBar(
-                    title = { Text(page.title) },
-                    navigationIcon = {
-                        IconButton(onClick = ::goHome) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                        }
-                    },
-                )
+    AnimatedContent(
+        targetState = page,
+        transitionSpec = {
+            if (targetState == SettingsPage.HOME) {
+                GoogleSettingsTransitions.backward()
+            } else {
+                GoogleSettingsTransitions.forward()
             }
         },
-    ) { innerPadding ->
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 420.dp),
-            modifier = Modifier.fillMaxSize().consumeWindowInsets(innerPadding),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                top = innerPadding.calculateTopPadding() + if (page == SettingsPage.HOME) 20.dp else 8.dp,
-                end = 16.dp,
-                bottom = innerPadding.calculateBottomPadding() + 32.dp,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            when (page) {
-                SettingsPage.HOME -> {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                            Text("设置", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp))
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = { Text("搜索设置") },
-                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(32.dp),
-                            )
-                            if (searchQuery.isBlank()) IntroCard()
-                        }
-                    }
-                    val entries = listOf(
-                        SettingsHomeEntry(SettingsPage.PERMISSIONS, "权限状态", if (state.listenerGranted && (!state.showPostPermission || state.postGranted)) "通知权限均已就绪" else "有权限需要处理", Icons.Default.Security, "权限 通知使用权 发送通知"),
-                        SettingsHomeEntry(SettingsPage.CORE, "通知功能", "CallStyle、回复、Android Auto、群聊", Icons.Default.Notifications, "核心 CallStyle 回复 Android Auto 群聊"),
-                        SettingsHomeEntry(SettingsPage.PRIVACY, "隐私与本地记录", "本地加密记录与保留策略", Icons.Default.Security, "隐私 记录 本地 加密"),
-                        SettingsHomeEntry(SettingsPage.AI, "AI Provider", "模型、端点与 API Key", Icons.Default.AutoAwesome, "AI Provider 模型 API"),
-                        SettingsHomeEntry(SettingsPage.BACKGROUND, "后台可靠性", "保活、电池优化与应用详情", Icons.Default.BatterySaver, "后台 保活 电池"),
-                        SettingsHomeEntry(SettingsPage.BUBBLES, "气泡聊天", "气泡内直达微信会话", Icons.Default.ChatBubble, "气泡 聊天 直达"),
-                        SettingsHomeEntry(SettingsPage.APPEARANCE, "外观", "头像兼容与通知图标", Icons.Default.Palette, "外观 头像 图标"),
-                        SettingsHomeEntry(SettingsPage.DIAGNOSTICS, "诊断与学习", "诊断、会话学习与监听恢复", Icons.Default.BugReport, "诊断 学习 监听"),
+        label = "SettingsPageTransition",
+    ) { currentPage ->
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                if (currentPage != SettingsPage.HOME) {
+                    TopAppBar(
+                        title = { Text(currentPage.title) },
+                        navigationIcon = {
+                            IconButton(onClick = ::goHome) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                            }
+                        },
                     )
-                    val filtered = entries.filter { searchQuery.isBlank() || (it.title + it.summary + it.keywords).contains(searchQuery.trim(), true) }
-                    filtered.forEachIndexed { index, entry ->
-                        item {
-                            SettingsCategoryRow(
-                                entry = entry,
-                                colorIndex = index,
-                                onClick = { open(entry.page) },
-                            )
+                }
+            },
+        ) { innerPadding ->
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 420.dp),
+                modifier = Modifier.fillMaxSize().consumeWindowInsets(innerPadding),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = innerPadding.calculateTopPadding() + if (currentPage == SettingsPage.HOME) 20.dp else 8.dp,
+                    end = 16.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 32.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                when (currentPage) {
+                    SettingsPage.HOME -> {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                                Text("设置", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp))
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    placeholder = { Text("搜索设置") },
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(32.dp),
+                                )
+                                if (searchQuery.isBlank()) IntroCard()
+                            }
+                        }
+                        val entries = listOf(
+                            SettingsHomeEntry(SettingsPage.PERMISSIONS, "权限状态", if (state.listenerGranted && (!state.showPostPermission || state.postGranted)) "通知权限均已就绪" else "有权限需要处理", Icons.Default.Security, "权限 通知使用权 发送通知"),
+                            SettingsHomeEntry(SettingsPage.CORE, "通知功能", "CallStyle、回复、Android Auto、群聊", Icons.Default.Notifications, "核心 CallStyle 回复 Android Auto 群聊"),
+                            SettingsHomeEntry(SettingsPage.PRIVACY, "隐私与本地记录", "本地加密记录与保留策略", Icons.Default.Security, "隐私 记录 本地 加密"),
+                            SettingsHomeEntry(SettingsPage.AI, "AI Provider", "模型、端点与 API Key", Icons.Default.AutoAwesome, "AI Provider 模型 API"),
+                            SettingsHomeEntry(SettingsPage.BACKGROUND, "后台可靠性", "保活、电池优化与应用详情", Icons.Default.BatterySaver, "后台 保活 电池"),
+                            SettingsHomeEntry(SettingsPage.BUBBLES, "气泡聊天", "气泡内直达微信会话", Icons.Default.ChatBubble, "气泡 聊天 直达"),
+                            SettingsHomeEntry(SettingsPage.APPEARANCE, "外观", "头像兼容与通知图标", Icons.Default.Palette, "外观 头像 图标"),
+                            SettingsHomeEntry(SettingsPage.DIAGNOSTICS, "诊断与学习", "诊断、会话学习与监听恢复", Icons.Default.BugReport, "诊断 学习 监听"),
+                        )
+                        val filtered = entries.filter { searchQuery.isBlank() || (it.title + it.summary + it.keywords).contains(searchQuery.trim(), true) }
+                        filtered.forEachIndexed { index, entry ->
+                            item {
+                                SettingsCategoryRow(
+                                    entry = entry,
+                                    colorIndex = index,
+                                    onClick = { open(entry.page) },
+                                )
+                            }
+                        }
+                        if (searchQuery.isBlank() || "关于 版本 许可".contains(searchQuery.trim(), true)) item { AboutSection(onOpenAbout) }
+                        if (filtered.isEmpty() && searchQuery.isNotBlank() && !"关于 版本 许可".contains(searchQuery.trim(), true)) item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text("未找到相关设置", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
                         }
                     }
-                    if (searchQuery.isBlank() || "关于 版本 许可".contains(searchQuery.trim(), true)) item { AboutSection(onOpenAbout) }
-                    if (filtered.isEmpty() && searchQuery.isNotBlank() && !"关于 版本 许可".contains(searchQuery.trim(), true)) item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text("未找到相关设置", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
-                    }
+                    SettingsPage.PERMISSIONS -> item { PermissionsSection(state, actions) }
+                    SettingsPage.CORE -> item { CoreSection(state, actions) }
+                    SettingsPage.PRIVACY -> item { privacyContent() }
+                    SettingsPage.AI -> item { aiContent() }
+                    SettingsPage.BACKGROUND -> item { KeepAliveSection(state, actions) }
+                    SettingsPage.BUBBLES -> item { DirectChatSection(state, actions) }
+                    SettingsPage.APPEARANCE -> item { AppearanceSection(state, actions, onShowIconDialog) }
+                    SettingsPage.DIAGNOSTICS -> item { DiagnosticsSection(state, actions, onShowLearningChoices, onOpenDiagnostics) }
                 }
-                SettingsPage.PERMISSIONS -> item { PermissionsSection(state, actions) }
-                SettingsPage.CORE -> item { CoreSection(state, actions) }
-                SettingsPage.PRIVACY -> item { privacyContent() }
-                SettingsPage.AI -> item { aiContent() }
-                SettingsPage.BACKGROUND -> item { KeepAliveSection(state, actions) }
-                SettingsPage.BUBBLES -> item { DirectChatSection(state, actions) }
-                SettingsPage.APPEARANCE -> item { AppearanceSection(state, actions, onShowIconDialog) }
-                SettingsPage.DIAGNOSTICS -> item { DiagnosticsSection(state, actions, onShowLearningChoices, onOpenDiagnostics) }
             }
         }
     }

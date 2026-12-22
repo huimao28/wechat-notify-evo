@@ -11,9 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -69,7 +67,8 @@ private fun AppContent(
     val selectedTab = TopLevelNavigationPolicy.tabFor(current)
     val imeVisible = WindowInsets.isImeVisible
     val defaultSuiteType = NavigationSuiteScaffoldDefaults.navigationSuiteType(currentWindowAdaptiveInfo())
-    val layoutType = if (imeVisible) NavigationSuiteType.None else defaultSuiteType
+    val showNavigationSuite = TopLevelNavigationPolicy.isTopLevel(current) && !imeVisible
+    val layoutType = if (showNavigationSuite) defaultSuiteType else NavigationSuiteType.None
 
     fun switchTab(tab: TopLevelTab) {
         backStack = TopLevelNavigationPolicy.switchStack(backStack, tab)
@@ -106,12 +105,18 @@ private fun AppContent(
         NavDisplay(
             backStack = backStack,
             onBack = ::navigateBack,
+            transitionSpec = {
+                val isRootTabSwitch = initialState.previousEntries.isEmpty() && targetState.previousEntries.isEmpty()
+                if (isRootTabSwitch) GoogleSettingsTransitions.tabSwitch() else GoogleSettingsTransitions.forward()
+            },
+            popTransitionSpec = { GoogleSettingsTransitions.backward() },
+            predictivePopTransitionSpec = { GoogleSettingsTransitions.backward() },
             entryProvider = entryProvider {
                 entry<HomeRoute> {
                     HomeScreen(
                         state = historyState,
                         onToggleRecording = historyViewModel::setRecordingEnabled,
-                        onOpenHistory = { switchTab(TopLevelTab.HISTORY) },
+                        onOpenHistory = { openDetail(HistoryRoute) },
                         onOpenConversation = { id ->
                             historyViewModel.openConversation(id)
                             openDetail(HistoryDetailRoute(id))
@@ -130,7 +135,7 @@ private fun AppContent(
                 entry<HistoryRoute> {
                     HistoryScreen(
                         state = historyState,
-                        onRange = historyViewModel::setRange,
+                        onBack = ::navigateBack,
                         onOpen = { id ->
                             historyViewModel.openConversation(id)
                             openDetail(HistoryDetailRoute(id))
@@ -170,10 +175,17 @@ private fun AppContent(
                 }
                 entry<SettingsRouteKey> {
                     SettingsRoute(
-                        onOpenAbout = { switchTab(TopLevelTab.ABOUT) },
+                        onOpenAbout = { openDetail(AboutRoute) },
                         onOpenDiagnostics = { openDetail(DiagnosticsRouteKey) },
                         privacyContent = {
-                            HistoryPrivacySettingsCard(historyState, historyViewModel::setRecordingEnabled, historyViewModel::setRetention, historyViewModel::saveExcluded, historyViewModel::clearAll)
+                            HistoryPrivacySettingsCard(
+                                state = historyState,
+                                onEnabled = historyViewModel::setRecordingEnabled,
+                                onRetention = historyViewModel::setRetention,
+                                onMaxRows = historyViewModel::setMaxRows,
+                                onExcluded = historyViewModel::saveExcluded,
+                                onClear = historyViewModel::clearAll,
+                            )
                         },
                         aiContent = { ProviderSettingsSummary(aiState) { openDetail(ProviderListRoute) } },
                     )
@@ -184,7 +196,7 @@ private fun AppContent(
                 entry<ProviderEditorRoute> { route -> ProviderEditorScreen(aiState, route.id, route.preset, ProviderEditorActions(aiViewModel::saveProvider, aiViewModel::deleteProvider, aiViewModel::clearProviderKey), ::navigateBack, { openDetail(ProviderModelsRoute(it)) }, { openDetail(ProviderQuickTestRoute(it)) }) }
                 entry<ProviderModelsRoute> { route -> ProviderModelsScreen(aiState, route.providerId, ::navigateBack, { modelId, alias -> aiViewModel.addProviderModel(route.providerId, modelId, alias) }, aiViewModel::deleteProviderModel, aiViewModel::setDefaultModel, aiViewModel::refreshProviderModels) }
                 entry<ProviderQuickTestRoute> { route -> ProviderQuickTestScreen(aiState, route.providerId, route.modelEntryId, ::navigateBack, aiViewModel::quickTest, aiViewModel::cancel) }
-                entry<AboutRoute> { AboutScreen() }
+                entry<AboutRoute> { AboutScreen(onBack = ::navigateBack) }
             },
         )
     }
@@ -192,8 +204,6 @@ private fun AppContent(
 
 private fun TopLevelTab.icon(): ImageVector = when (this) {
     TopLevelTab.HOME -> Icons.Default.Home
-    TopLevelTab.HISTORY -> Icons.Default.ChatBubble
     TopLevelTab.AI -> Icons.Default.AutoAwesome
     TopLevelTab.SETTINGS -> Icons.Default.Settings
-    TopLevelTab.ABOUT -> Icons.Default.Info
 }

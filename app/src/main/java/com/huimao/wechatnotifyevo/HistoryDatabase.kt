@@ -84,13 +84,22 @@ interface HistoryDao {
     suspend fun insertAndEnforce(
         entity: CapturedMessageEntity,
         cutoff: Long?,
-        maxRows: Int,
+        maxRows: Int?,
     ): Long {
         val insertedId = insert(entity)
         if (cutoff != null) deleteOlderThan(cutoff)
-        val overflow = count() - maxRows.coerceAtLeast(0)
-        if (overflow > 0) deleteOldest(overflow)
+        if (maxRows != null && maxRows > 0) {
+            val overflow = count() - maxRows
+            if (overflow > 0) deleteOldest(overflow)
+        }
         return insertedId
+    }
+
+    @Transaction
+    suspend fun trimToMaxRows(maxRows: Int): Int {
+        if (maxRows <= 0) return 0
+        val overflow = count() - maxRows
+        return if (overflow > 0) deleteOldest(overflow) else 0
     }
 }
 

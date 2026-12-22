@@ -35,9 +35,14 @@ class HistoryPolicyTest {
         assertEquals(Retention.DAYS_7, HistorySettingsSnapshot().retention)
     }
 
-    @Test fun hardCapCountsOnlyRowsRemainingAfterRetention() {
+    @Test fun rowCapDefaultsUnlimitedAndSupportsCustomCaps() {
+        assertNull(HistorySettingsSnapshot().maxRows)
+        assertEquals(0, HistoryPolicy.overflowAfterRetention(listOf(1, 2, 3, 4), cutoff = null, maxRows = null))
         assertEquals(0, HistoryPolicy.overflowAfterRetention(listOf(1, 2, 3), cutoff = 2, maxRows = 2))
         assertEquals(1, HistoryPolicy.overflowAfterRetention(listOf(1, 2, 3, 4), cutoff = 2, maxRows = 2))
-        assertEquals(HistoryPolicy.MAX_ROWS, 5000)
+        assertEquals(20_000, HistoryPolicy.parseCustomMaxRows(" 20000 "))
+        assertNull(HistoryPolicy.parseCustomMaxRows("0"))
+        assertNull(HistoryPolicy.parseCustomMaxRows("-5"))
+        assertNull(HistoryPolicy.parseCustomMaxRows("abc"))
     }
 }

@@ -29,10 +29,8 @@ data class ProviderQuickTestRoute(val providerId: String? = null, val modelEntry
 
 enum class TopLevelTab(val route: AppRoute, val label: String) {
     HOME(HomeRoute, "首页"),
-    HISTORY(HistoryRoute, "记录"),
-    AI(AiRoute, "AI总结"),
+    AI(AiRoute, "AI助手"),
     SETTINGS(SettingsRouteKey, "设置"),
-    ABOUT(AboutRoute, "关于"),
 }
 
 object AppRouteSavePolicy {
@@ -58,21 +56,31 @@ object AppRouteSavePolicy {
 }
 
 object TopLevelNavigationPolicy {
+    fun isTopLevel(route: AppRoute): Boolean =
+        route == HomeRoute || route == AiRoute || route == SettingsRouteKey
+
     fun tabFor(route: AppRoute): TopLevelTab = when (route) {
-        HomeRoute -> TopLevelTab.HOME
-        HistoryRoute, is HistoryDetailRoute -> TopLevelTab.HISTORY
+        HomeRoute, HistoryRoute, is HistoryDetailRoute -> TopLevelTab.HOME
         AiRoute -> TopLevelTab.AI
-        SettingsRouteKey, DiagnosticsRouteKey, ProviderListRoute, AddProviderChooseRoute, is ProviderEditorRoute, is ProviderModelsRoute, is ProviderQuickTestRoute -> TopLevelTab.SETTINGS
-        AboutRoute -> TopLevelTab.ABOUT
+        SettingsRouteKey, AboutRoute, DiagnosticsRouteKey, ProviderListRoute, AddProviderChooseRoute, is ProviderEditorRoute, is ProviderModelsRoute, is ProviderQuickTestRoute -> TopLevelTab.SETTINGS
     }
 
     /** Selecting a tab replaces the visible stack, so repeated taps never accumulate destinations. */
     fun switchStack(current: List<AppRoute>, tab: TopLevelTab): List<AppRoute> =
         if (current.size == 1 && current.firstOrNull() == tab.route) current else listOf(tab.route)
 
-    fun openDetail(current: List<AppRoute>, detail: AppRoute): List<AppRoute> =
-        (current.ifEmpty { listOf(HomeRoute) }.filterNot { it is HistoryDetailRoute || it == DiagnosticsRouteKey } + detail)
-            .ifEmpty { listOf(HomeRoute) }
+    fun openDetail(current: List<AppRoute>, detail: AppRoute): List<AppRoute> {
+        val base = current.ifEmpty { listOf(HomeRoute) }.filterNot { existing ->
+            when (detail) {
+                is HistoryDetailRoute -> existing is HistoryDetailRoute
+                HistoryRoute -> existing == HistoryRoute || existing is HistoryDetailRoute
+                AboutRoute -> existing == AboutRoute
+                DiagnosticsRouteKey -> existing == DiagnosticsRouteKey
+                else -> existing == detail
+            }
+        }
+        return (base + detail).ifEmpty { listOf(HomeRoute) }
+    }
 
     fun navigateBack(current: List<AppRoute>): List<AppRoute> =
         if (current.size > 1) current.dropLast(1) else current.ifEmpty { listOf(HomeRoute) }

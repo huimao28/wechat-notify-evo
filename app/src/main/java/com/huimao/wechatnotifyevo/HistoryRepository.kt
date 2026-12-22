@@ -88,7 +88,7 @@ class HistoryRepository(
         dao.insertAndEnforce(
             entity,
             HistoryPolicy.cutoff(now(), settings.retention),
-            HistoryPolicy.MAX_ROWS,
+            settings.maxRows,
         ) != INSERT_IGNORED
     }
 
@@ -97,7 +97,7 @@ class HistoryRepository(
         limit: Int,
         offset: Int = 0,
     ): List<ConversationHistorySummary> = withContext(ioDispatcher) {
-        dao.conversationSummaries(from, limit.coerceIn(1, 100), offset.coerceAtLeast(0)).map { row ->
+        dao.conversationSummaries(from, limit.coerceIn(1, 200), offset.coerceAtLeast(0)).map { row ->
             val titleResult = runCatching {
                 dao.latestConversationMessage(row.conversationStableId)?.let { crypto.decrypt(it.title) }
                     .orEmpty()
@@ -118,7 +118,7 @@ class HistoryRepository(
 
     suspend fun messages(from: Long, limit: Int, offset: Int = 0): List<StoredHistoryMessage> =
         withContext(ioDispatcher) {
-            dao.messages(from, limit.coerceIn(1, HistoryPolicy.MAX_ROWS), offset.coerceAtLeast(0))
+            dao.messages(from, limit.coerceIn(1, HistoryPolicy.DEFAULT_QUERY_LIMIT), offset.coerceAtLeast(0))
                 .map { entity ->
                     try { decrypt(entity) } catch (error: Throwable) { throw HistoryReadException(error) }
                 }
@@ -133,7 +133,7 @@ class HistoryRepository(
         dao.conversationMessages(
             stableConversationId,
             from,
-            limit.coerceIn(1, HistoryPolicy.MAX_ROWS),
+            limit.coerceIn(1, HistoryPolicy.DEFAULT_QUERY_LIMIT),
             offset.coerceAtLeast(0),
         ).map { entity ->
             try { decrypt(entity) } catch (error: Throwable) { throw HistoryReadException(error) }
@@ -141,6 +141,8 @@ class HistoryRepository(
     }
 
     suspend fun trimBefore(cutoff: Long): Int = withContext(ioDispatcher) { dao.deleteOlderThan(cutoff) }
+
+    suspend fun trimToMaxRows(maxRows: Int): Int = withContext(ioDispatcher) { dao.trimToMaxRows(maxRows) }
 
     suspend fun deleteConversation(stableConversationId: String): Int = withContext(ioDispatcher) {
         dao.deleteConversation(stableConversationId)

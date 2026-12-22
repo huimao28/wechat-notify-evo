@@ -1,6 +1,13 @@
 package com.huimao.wechatnotifyevo
 
 import android.os.Build
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -17,6 +24,42 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+/** Google Settings-style opaque horizontal push/pop transitions with 25% parallax and zero fade. */
+object GoogleSettingsTransitions {
+    private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+    private const val FORWARD_MS = 320
+    private const val BACK_MS = 280
+
+    fun forward(): ContentTransform = ContentTransform(
+        targetContentEnter = slideInHorizontally(
+            animationSpec = tween(durationMillis = FORWARD_MS, easing = EmphasizedDecelerate),
+            initialOffsetX = { fullWidth -> fullWidth },
+        ),
+        initialContentExit = slideOutHorizontally(
+            animationSpec = tween(durationMillis = FORWARD_MS, easing = EmphasizedDecelerate),
+            targetOffsetX = { fullWidth -> -(fullWidth * 0.25f).toInt() },
+        ),
+        targetContentZIndex = 1f,
+    )
+
+    fun backward(): ContentTransform = ContentTransform(
+        targetContentEnter = slideInHorizontally(
+            animationSpec = tween(durationMillis = BACK_MS, easing = EmphasizedDecelerate),
+            initialOffsetX = { fullWidth -> -(fullWidth * 0.25f).toInt() },
+        ),
+        initialContentExit = slideOutHorizontally(
+            animationSpec = tween(durationMillis = BACK_MS, easing = EmphasizedDecelerate),
+            targetOffsetX = { fullWidth -> fullWidth },
+        ),
+        targetContentZIndex = -1f,
+    )
+
+    fun tabSwitch(): ContentTransform = ContentTransform(
+        targetContentEnter = EnterTransition.None,
+        initialContentExit = ExitTransition.None,
+    )
+}
 
 private val ExpressiveShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),

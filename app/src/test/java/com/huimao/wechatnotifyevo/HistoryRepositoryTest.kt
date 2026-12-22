@@ -67,6 +67,28 @@ class HistoryRepositoryTest {
         assertEquals(2, dao.rows.map { it.dedupeDigest }.distinct().size)
     }
 
+    @Test fun unlimitedKeepsAllRowsAndCustomCapTrimsOldest() = runBlocking {
+        val dao = FakeHistoryDao()
+        var cap: Int? = null
+        val repository = HistoryRepository(
+            dao = dao,
+            settingsSource = HistorySettingsSource { HistorySettingsSnapshot(enabled = true, retention = Retention.FOREVER, maxRows = cap) },
+            crypto = FakeHistoryCrypto(),
+            ioDispatcher = Dispatchers.Unconfined,
+            now = { NOW },
+        )
+        (1..5).forEach { i ->
+            assertTrue(repository.record(sample().copy(text = "m$i", timestamp = NOW + i)))
+        }
+        assertEquals(5, dao.rows.size)
+        assertEquals(2, repository.trimToMaxRows(3))
+        assertEquals(listOf("m3", "m4", "m5"), repository.messages(0, 10).map { it.text })
+
+        cap = 2
+        assertTrue(repository.record(sample().copy(text = "m6", timestamp = NOW + 6)))
+        assertEquals(listOf("m5", "m6"), repository.messages(0, 10).map { it.text })
+    }
+
     private fun sample() = HistoryMessage(
         conversationStableId = "stable-a",
         title = "title",

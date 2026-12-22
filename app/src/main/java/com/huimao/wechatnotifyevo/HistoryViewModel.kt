@@ -23,15 +23,13 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
     fun onResume() = refresh()
 
     fun refresh() = viewModelScope.launch {
-        val current = mutableState.value
         mutableState.update { it.copy(loading = true, error = null) }
         runCatching {
             val settings = HistoryPreferences.snapshot(app)
             val stats = repository.stats()
-            val page = if (settings.enabled) repository.conversationPage(cutoff(current.range), HISTORY_PAGE_SIZE) else emptyList()
+            val page = if (settings.enabled) repository.conversationPage(0L, HISTORY_PAGE_SIZE) else emptyList()
             val today = if (settings.enabled) {
-                if (current.range == HistoryRange.TODAY) page
-                else repository.conversationPage(cutoff(HistoryRange.TODAY), 50)
+                repository.conversationPage(cutoff(HistoryRange.TODAY), 50)
             } else emptyList()
             listOf(settings, stats, page, today)
         }.onSuccess { result ->
@@ -56,16 +54,11 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
         }.onFailure(::showError)
     }
 
-    fun setRange(range: HistoryRange) {
-        mutableState.update { it.copy(range = range, conversations = emptyList()) }
-        refresh()
-    }
-
     fun loadMoreConversations() = viewModelScope.launch {
         val current = mutableState.value
         if (current.loading || !current.hasMoreConversations) return@launch
         mutableState.update { it.copy(loading = true) }
-        runCatching { repository.conversationPage(cutoff(current.range), HISTORY_PAGE_SIZE, current.conversations.size) }
+        runCatching { repository.conversationPage(0L, HISTORY_PAGE_SIZE, current.conversations.size) }
             .onSuccess { page -> mutableState.update { it.copy(conversations = it.conversations + page, hasMoreConversations = page.size == HISTORY_PAGE_SIZE, loading = false) } }
             .onFailure(::showError)
     }
@@ -82,7 +75,7 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
         val id = current.detailStableId ?: return@launch
         if (current.loading || !current.hasMoreMessages) return@launch
         mutableState.update { it.copy(loading = true, error = null) }
-        runCatching { repository.conversationMessages(id, cutoff(current.range), HISTORY_PAGE_SIZE, current.detailMessages.size) }
+        runCatching { repository.conversationMessages(id, 0L, HISTORY_PAGE_SIZE, current.detailMessages.size) }
             .onSuccess { page -> mutableState.update { it.copy(detailMessages = it.detailMessages + page, hasMoreMessages = page.size == HISTORY_PAGE_SIZE, loading = false) } }
             .onFailure(::showError)
     }
@@ -94,6 +87,12 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
     fun setRetention(retention: Retention) = mutate {
         HistoryPreferences.setRetention(app, retention)
         HistoryPolicy.cutoff(System.currentTimeMillis(), retention)?.let { repository.trimBefore(it) }
+    }
+
+    fun setMaxRows(maxRows: Int?) = mutate {
+        val normalized = HistoryPolicy.normalizeMaxRows(maxRows)
+        HistoryPreferences.setMaxRows(app, normalized)
+        if (normalized != null) repository.trimToMaxRows(normalized)
     }
 
     fun saveExcluded(ids: Set<String>, deleteExisting: Boolean) = mutate {

@@ -33,4 +33,10 @@ class HistoryUiPolicyTest {
         assertEquals(HistoryUiError.KEY_UNAVAILABLE, HistoryUiStatePolicy.mapError(HistoryReadException(IllegalStateException())))
         assertEquals(HistoryUiError.READ_FAILED, HistoryUiStatePolicy.mapError(IllegalStateException()))
     }
+
+    @Test fun `max rows label shows unlimited or custom count`() {
+        assertEquals("无限制", MaxRowsSelection.label(null))
+        assertEquals("无限制", MaxRowsSelection.label(0))
+        assertEquals("最多 10000 条", MaxRowsSelection.label(10_000))
+    }
 }

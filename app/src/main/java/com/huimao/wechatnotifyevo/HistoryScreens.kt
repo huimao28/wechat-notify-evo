@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -43,13 +44,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -58,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -576,16 +578,26 @@ fun HomeScreen(
 }
 
 @Composable
-fun HistoryScreen(state: HistoryUiState, onRange: (HistoryRange) -> Unit, onOpen: (String) -> Unit, onLoadMore: () -> Unit, onClear: () -> Unit) {
+fun HistoryScreen(
+    state: HistoryUiState,
+    onBack: () -> Unit,
+    onOpen: (String) -> Unit,
+    onLoadMore: () -> Unit,
+    onClear: () -> Unit,
+) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     if (confirmClear) ConfirmDialog("清空所有本地记录？", "此操作不可撤销。加密数据库中的全部消息会被删除。", "清空", { confirmClear = false; onClear() }, { confirmClear = false })
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        contentWindowInsets = WindowInsets.statusBars,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 title = { Text("消息记录", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
                 actions = {
                     if (state.stats.count > 0) {
                         TextButton(onClick = { confirmClear = true }) { Text("清空") }
@@ -598,38 +610,17 @@ fun HistoryScreen(state: HistoryUiState, onRange: (HistoryRange) -> Unit, onOpen
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
-                top = inner.calculateTopPadding() + 4.dp,
+                top = inner.calculateTopPadding() + 8.dp,
                 end = 16.dp,
-                bottom = 24.dp,
+                bottom = inner.calculateBottomPadding() + 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item(key = "filters", contentType = "filters") {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    HistoryRange.entries.forEach { range ->
-                        ExpressiveFilterPill(
-                            label = range.label,
-                            selected = state.range == range,
-                            onClick = { onRange(range) },
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = "${state.stats.count} 条",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
             state.error?.let { error -> item(key = "error", contentType = "error") { CryptoErrorCard(error, onClear) } }
             if (!state.settings.enabled) {
                 item(key = "off", contentType = "empty") { EmptyCard("本地记录未开启", "前往设置或首页开启后，才会从新的进化通知开始记录。已有通知不会补录。") }
             } else if (state.conversations.isEmpty() && !state.loading && state.error == null) {
-                item(key = "empty", contentType = "empty") { EmptyCard("暂无记录", "所选时间范围内还没有捕获到会话。") }
+                item(key = "empty", contentType = "empty") { EmptyCard("暂无记录", "还没有捕获到会话。") }
             }
             items(state.conversations, key = { it.stableId }, contentType = { "conversation" }) { conversation ->
                 val formatter = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
@@ -702,7 +693,6 @@ fun HistoryDetailScreen(state: HistoryUiState, onBack: () -> Unit, onLoadMore: (
     if (confirmDelete) ConfirmDialog("删除此会话？", "该会话的全部本地记录会被永久删除。", "删除", { confirmDelete = false; onDelete(id) }, { confirmDelete = false })
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        contentWindowInsets = WindowInsets.statusBars,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -726,7 +716,7 @@ fun HistoryDetailScreen(state: HistoryUiState, onBack: () -> Unit, onLoadMore: (
                 start = 16.dp,
                 top = inner.calculateTopPadding() + 8.dp,
                 end = 16.dp,
-                bottom = 24.dp,
+                bottom = inner.calculateBottomPadding() + 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -809,19 +799,34 @@ internal fun MonogramAvatar(title: String, size: androidx.compose.ui.unit.Dp) {
 }
 
 @Composable
-fun HistoryPrivacySettingsCard(state: HistoryUiState, onEnabled: (Boolean) -> Unit, onRetention: (Retention) -> Unit, onExcluded: (Set<String>, Boolean) -> Unit, onClear: () -> Unit) {
+fun HistoryPrivacySettingsCard(
+    state: HistoryUiState,
+    onEnabled: (Boolean) -> Unit,
+    onRetention: (Retention) -> Unit,
+    onMaxRows: (Int?) -> Unit,
+    onExcluded: (Set<String>, Boolean) -> Unit,
+    onClear: () -> Unit,
+) {
     var retentionDialog by rememberSaveable { mutableStateOf(false) }
+    var maxRowsDialog by rememberSaveable { mutableStateOf(false) }
     var exclusionDialog by rememberSaveable { mutableStateOf(false) }
     var clearDialog by rememberSaveable { mutableStateOf(false) }
     if (retentionDialog) RetentionDialog(state.settings.retention, { retentionDialog = false; onRetention(it) }, { retentionDialog = false })
+    if (maxRowsDialog) MaxRowsDialog(state.settings.maxRows, { maxRowsDialog = false; onMaxRows(it) }, { maxRowsDialog = false })
     if (exclusionDialog) ExclusionDialog(state.conversations, state.settings.excludedStableConversationIds, { ids, delete -> exclusionDialog = false; onExcluded(ids, delete) }, { exclusionDialog = false })
     if (clearDialog) ConfirmDialog("清空所有本地记录？", "设置会保留，但所有已记录消息会被删除。", "清空", { clearDialog = false; onClear() }, { clearDialog = false })
+    val usageText = if (state.settings.maxRows == null) {
+        "${state.stats.count} 条（无限制） · ${formatBytes(state.stats.encryptedBytes)} 加密内容"
+    } else {
+        "${state.stats.count} / ${state.settings.maxRows} 条 · ${formatBytes(state.stats.encryptedBytes)} 加密内容"
+    }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column {
             ListItem(headlineContent = { Text("记录新消息") }, supportingContent = { Text("只记录成功生成的进化通知；排除会话不会写入") }, trailingContent = { Switch(state.settings.enabled, null) }, modifier = Modifier.clickable { onEnabled(!state.settings.enabled) })
             HorizontalDivider()
             ListItem(headlineContent = { Text("保留期") }, supportingContent = { Text(RetentionSelection.label(state.settings.retention)) }, modifier = Modifier.clickable { retentionDialog = true }.heightIn(min = 56.dp))
-            ListItem(headlineContent = { Text("用量") }, supportingContent = { Text("${state.stats.count} / ${HistoryPolicy.MAX_ROWS} 条 · ${formatBytes(state.stats.encryptedBytes)} 加密内容") })
+            ListItem(headlineContent = { Text("保留条数上限") }, supportingContent = { Text(MaxRowsSelection.label(state.settings.maxRows)) }, modifier = Modifier.clickable { maxRowsDialog = true }.heightIn(min = 56.dp))
+            ListItem(headlineContent = { Text("用量") }, supportingContent = { Text(usageText) })
             ListItem(headlineContent = { Text("排除会话") }, supportingContent = { Text("已排除 ${state.settings.excludedStableConversationIds.size} 个；从已记录会话选择") }, modifier = Modifier.clickable { exclusionDialog = true }.heightIn(min = 56.dp))
             TextButton(onClick = { clearDialog = true }, enabled = state.stats.count > 0, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("清空本地记录") }
         }
@@ -830,6 +835,60 @@ fun HistoryPrivacySettingsCard(state: HistoryUiState, onEnabled: (Boolean) -> Un
 
 @Composable
 private fun RetentionDialog(current: Retention, onSelect: (Retention) -> Unit, onDismiss: () -> Unit) { AlertDialog(onDismissRequest = onDismiss, title = { Text("选择保留期") }, text = { Column { RetentionSelection.values.forEach { value -> ListItem(headlineContent = { Text(RetentionSelection.label(value)) }, leadingContent = { RadioButton(current == value, onClick = { onSelect(value) }) }, modifier = Modifier.clickable { onSelect(value) }) } } }, confirmButton = { TextButton(onClick = onDismiss) { Text("取消") } }) }
+
+@Composable
+private fun MaxRowsDialog(current: Int?, onSelect: (Int?) -> Unit, onDismiss: () -> Unit) {
+    val normalizedCurrent = HistoryPolicy.normalizeMaxRows(current)
+    var customInput by rememberSaveable(normalizedCurrent) {
+        mutableStateOf(
+            if (normalizedCurrent != null && normalizedCurrent !in HistoryPolicy.MAX_ROWS_PRESETS) {
+                normalizedCurrent.toString()
+            } else ""
+        )
+    }
+    val parsedCustom = HistoryPolicy.parseCustomMaxRows(customInput)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("保留条数上限") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "默认无限制；设定上限后会按时间自动清理超出上限的最早记录。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HistoryPolicy.MAX_ROWS_PRESETS.forEach { preset ->
+                    ListItem(
+                        headlineContent = { Text(MaxRowsSelection.label(preset)) },
+                        leadingContent = { RadioButton(normalizedCurrent == preset, onClick = { onSelect(preset) }) },
+                        modifier = Modifier.clickable { onSelect(preset) },
+                    )
+                }
+                OutlinedTextField(
+                    value = customInput,
+                    onValueChange = { value -> customInput = value.filter { it.isDigit() }.take(8) },
+                    label = { Text("自定义条数（正整数）") },
+                    placeholder = { Text("例如 20000") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { parsedCustom?.let(onSelect) },
+                enabled = parsedCustom != null,
+            ) { Text("应用自定义") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
 
 @Composable
 private fun ExclusionDialog(conversations: List<ConversationHistorySummary>, current: Set<String>, onSave: (Set<String>, Boolean) -> Unit, onDismiss: () -> Unit) {

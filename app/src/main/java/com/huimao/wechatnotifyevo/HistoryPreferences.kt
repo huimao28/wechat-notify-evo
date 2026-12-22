@@ -12,11 +12,18 @@ enum class Retention(val millis: Long?) {
 data class HistorySettingsSnapshot(
     val enabled: Boolean = false,
     val retention: Retention = Retention.DAYS_7,
+    val maxRows: Int? = null,
     val excludedStableConversationIds: Set<String> = emptySet(),
 )
 
 object HistoryPolicy {
-    const val MAX_ROWS = 5000
+    const val MAX_ROWS_UNLIMITED = 0
+    const val DEFAULT_QUERY_LIMIT = 50_000
+    val MAX_ROWS_PRESETS: List<Int?> = listOf(null, 5_000, 10_000, 50_000)
+
+    fun normalizeMaxRows(value: Int?): Int? = value?.takeIf { it > 0 }
+
+    fun parseCustomMaxRows(raw: String): Int? = raw.trim().toIntOrNull()?.takeIf { it > 0 }
 
     fun cutoff(now: Long, retention: Retention): Long? =
         retention.millis?.let { now - it }
@@ -24,10 +31,11 @@ object HistoryPolicy {
     fun shouldRecord(settings: HistorySettingsSnapshot, stableConversationId: String): Boolean =
         settings.enabled && stableConversationId !in settings.excludedStableConversationIds
 
-    /** Number of oldest post-cutoff rows to remove to satisfy the hard cap. */
-    fun overflowAfterRetention(timestamps: List<Long>, cutoff: Long?, maxRows: Int = MAX_ROWS): Int {
+    /** Number of oldest post-cutoff rows to remove to satisfy the optional user cap. */
+    fun overflowAfterRetention(timestamps: List<Long>, cutoff: Long?, maxRows: Int? = null): Int {
+        val cap = normalizeMaxRows(maxRows) ?: return 0
         val retained = if (cutoff == null) timestamps.size else timestamps.count { it >= cutoff }
-        return (retained - maxRows.coerceAtLeast(0)).coerceAtLeast(0)
+        return (retained - cap).coerceAtLeast(0)
     }
 }
 
@@ -42,11 +50,13 @@ class AndroidHistorySettings(private val context: Context) : HistorySettingsSour
 object HistoryPreferences {
     private const val ENABLED = "history_enabled_v1"
     private const val RETENTION = "history_retention_v1"
+    private const val MAX_ROWS = "history_max_rows_v1"
     private const val EXCLUDED = "history_excluded_v1"
 
     fun snapshot(context: Context) = HistorySettingsSnapshot(
         enabled = enabled(context),
         retention = retention(context),
+        maxRows = maxRows(context),
         excludedStableConversationIds = excluded(context),
     )
 
@@ -63,6 +73,15 @@ object HistoryPreferences {
 
     fun setRetention(context: Context, value: Retention) {
         Prefs.store(context).edit().putString(RETENTION, value.name).apply()
+    }
+
+    /** Null means unlimited rows; any positive integer caps stored rows. */
+    fun maxRows(context: Context): Int? =
+        HistoryPolicy.normalizeMaxRows(Prefs.store(context).getInt(MAX_ROWS, HistoryPolicy.MAX_ROWS_UNLIMITED))
+
+    fun setMaxRows(context: Context, value: Int?) {
+        val stored = HistoryPolicy.normalizeMaxRows(value) ?: HistoryPolicy.MAX_ROWS_UNLIMITED
+        Prefs.store(context).edit().putInt(MAX_ROWS, stored).apply()
     }
 
     fun excluded(context: Context): Set<String> =

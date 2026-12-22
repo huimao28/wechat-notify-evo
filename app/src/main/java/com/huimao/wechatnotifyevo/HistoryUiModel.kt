@@ -32,7 +32,14 @@ object RetentionSelection {
         Retention.HOURS_24 -> "24 小时"
         Retention.DAYS_7 -> "7 天"
         Retention.DAYS_30 -> "30 天"
-        Retention.FOREVER -> "永久（仍受 5000 条上限）"
+        Retention.FOREVER -> "永久"
+    }
+}
+
+object MaxRowsSelection {
+    fun label(maxRows: Int?): String = when (val normalized = HistoryPolicy.normalizeMaxRows(maxRows)) {
+        null -> "无限制"
+        else -> "最多 $normalized 条"
     }
 }
 
