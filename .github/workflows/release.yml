@@ -33,10 +33,27 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --stacktrace
+      - name: Extract release notes for current tag
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          tag = os.environ["TAG_NAME"]
+          text = Path("RELEASE_NOTES.md").read_text(encoding="utf-8")
+          sections = text.split("\n---\n")
+          picked = next(
+              (s.strip() for s in sections if s.lstrip().startswith(f"# {tag}")),
+              sections[0].strip(),
+          )
+          Path("/tmp/release-body.md").write_text(picked + "\n", encoding="utf-8")
+          PY
       - uses: softprops/action-gh-release@v2
         with:
           name: 微信通知进化 ${{ github.ref_name }}
-          body_path: RELEASE_NOTES.md # beta.7 full Provider rewrite, boundaries, migration and legal notices
+          body_path: /tmp/release-body.md
           # Hyphenated tags (for example v1.1.0-beta.2) are prereleases and never replace latest.
           # Stable tags remain non-prerelease and are promoted to latest.
           draft: false
