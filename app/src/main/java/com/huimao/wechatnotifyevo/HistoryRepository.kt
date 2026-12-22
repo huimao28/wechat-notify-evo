@@ -96,8 +96,22 @@ class HistoryRepository(
         from: Long,
         limit: Int,
         offset: Int = 0,
+    ): List<ConversationHistorySummary> = conversationPageInRange(from, null, limit, offset)
+
+    suspend fun conversationPageInRange(
+        from: Long,
+        untilExclusive: Long?,
+        limit: Int,
+        offset: Int = 0,
     ): List<ConversationHistorySummary> = withContext(ioDispatcher) {
-        dao.conversationSummaries(from, limit.coerceIn(1, 200), offset.coerceAtLeast(0)).map { row ->
+        val clampedLimit = limit.coerceIn(1, 200)
+        val clampedOffset = offset.coerceAtLeast(0)
+        val rows = if (untilExclusive != null) {
+            dao.conversationSummariesInRange(from, untilExclusive, clampedLimit, clampedOffset)
+        } else {
+            dao.conversationSummaries(from, clampedLimit, clampedOffset)
+        }
+        rows.map { row ->
             val titleResult = runCatching {
                 dao.latestConversationMessage(row.conversationStableId)?.let { crypto.decrypt(it.title) }
                     .orEmpty()
@@ -129,13 +143,23 @@ class HistoryRepository(
         from: Long,
         limit: Int,
         offset: Int = 0,
+    ): List<StoredHistoryMessage> = conversationMessagesInRange(stableConversationId, from, null, limit, offset)
+
+    suspend fun conversationMessagesInRange(
+        stableConversationId: String,
+        from: Long,
+        untilExclusive: Long?,
+        limit: Int,
+        offset: Int = 0,
     ): List<StoredHistoryMessage> = withContext(ioDispatcher) {
-        dao.conversationMessages(
-            stableConversationId,
-            from,
-            limit.coerceIn(1, HistoryPolicy.DEFAULT_QUERY_LIMIT),
-            offset.coerceAtLeast(0),
-        ).map { entity ->
+        val clampedLimit = limit.coerceIn(1, HistoryPolicy.DEFAULT_QUERY_LIMIT)
+        val clampedOffset = offset.coerceAtLeast(0)
+        val entities = if (untilExclusive != null) {
+            dao.conversationMessagesInRange(stableConversationId, from, untilExclusive, clampedLimit, clampedOffset)
+        } else {
+            dao.conversationMessages(stableConversationId, from, clampedLimit, clampedOffset)
+        }
+        entities.map { entity ->
             try { decrypt(entity) } catch (error: Throwable) { throw HistoryReadException(error) }
         }
     }

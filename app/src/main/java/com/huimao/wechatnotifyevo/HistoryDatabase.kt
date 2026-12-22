@@ -56,11 +56,28 @@ interface HistoryDao {
         offset: Int,
     ): List<CapturedMessageEntity>
 
+    @Query("SELECT * FROM captured_messages WHERE conversationStableId = :id AND timestamp >= :from AND timestamp < :untilExclusive ORDER BY timestamp ASC LIMIT :limit OFFSET :offset")
+    suspend fun conversationMessagesInRange(
+        id: String,
+        from: Long,
+        untilExclusive: Long,
+        limit: Int,
+        offset: Int,
+    ): List<CapturedMessageEntity>
+
     @Query("SELECT COUNT(*) FROM captured_messages")
     suspend fun count(): Int
 
     @Query("SELECT conversationStableId, MAX(timestamp) AS lastTimestamp, COUNT(*) AS messageCount FROM captured_messages WHERE timestamp >= :from GROUP BY conversationStableId ORDER BY lastTimestamp DESC LIMIT :limit OFFSET :offset")
     suspend fun conversationSummaries(from: Long, limit: Int, offset: Int): List<ConversationSummaryEntity>
+
+    @Query("SELECT conversationStableId, MAX(timestamp) AS lastTimestamp, COUNT(*) AS messageCount FROM captured_messages WHERE timestamp >= :from AND timestamp < :untilExclusive GROUP BY conversationStableId ORDER BY lastTimestamp DESC LIMIT :limit OFFSET :offset")
+    suspend fun conversationSummariesInRange(
+        from: Long,
+        untilExclusive: Long,
+        limit: Int,
+        offset: Int,
+    ): List<ConversationSummaryEntity>
 
     @Query("SELECT * FROM captured_messages WHERE conversationStableId = :id ORDER BY timestamp DESC, id DESC LIMIT 1")
     suspend fun latestConversationMessage(id: String): CapturedMessageEntity?

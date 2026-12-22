@@ -13,11 +13,23 @@ object AppNavigationPolicy {
     }
 }
 
+enum class SettingsCategory(val title: String) {
+    PERMISSIONS("权限状态"),
+    CORE("通知功能"),
+    PRIVACY("隐私与本地记录"),
+    AI("AI Provider"),
+    BACKGROUND("后台可靠性"),
+    BUBBLES("气泡聊天"),
+    APPEARANCE("外观"),
+    DIAGNOSTICS("诊断与学习"),
+}
+
 sealed interface AppRoute
 data object HomeRoute : AppRoute
 data object HistoryRoute : AppRoute
 data object AiRoute : AppRoute
 data object SettingsRouteKey : AppRoute
+data class SettingsCategoryRoute(val category: SettingsCategory) : AppRoute
 data object AboutRoute : AppRoute
 data object DiagnosticsRouteKey : AppRoute
 data class HistoryDetailRoute(val stableId: String) : AppRoute
@@ -37,6 +49,7 @@ object AppRouteSavePolicy {
     fun encode(route: AppRoute): String = when (route) {
         HomeRoute -> "home"; HistoryRoute -> "history"; AiRoute -> "ai"
         SettingsRouteKey -> "settings"; AboutRoute -> "about"; DiagnosticsRouteKey -> "diagnostics"
+        is SettingsCategoryRoute -> "settings-category:${route.category.name}"
         is HistoryDetailRoute -> "history-detail:${route.stableId}"
         ProviderListRoute -> "providers"; AddProviderChooseRoute -> "provider-add"
         is ProviderEditorRoute -> "provider-edit:${route.id.orEmpty()}:${route.preset.orEmpty()}"
@@ -46,6 +59,9 @@ object AppRouteSavePolicy {
     fun decode(value: String): AppRoute? = when {
         value == "home" -> HomeRoute; value == "history" -> HistoryRoute; value == "ai" -> AiRoute
         value == "settings" -> SettingsRouteKey; value == "about" -> AboutRoute; value == "diagnostics" -> DiagnosticsRouteKey
+        value.startsWith("settings-category:") -> runCatching {
+            SettingsCategory.valueOf(value.substringAfter("settings-category:"))
+        }.getOrNull()?.let(::SettingsCategoryRoute)
         value.startsWith("history-detail:") -> HistoryDetailRoute(value.substringAfter("history-detail:"))
         value == "providers" -> ProviderListRoute; value == "provider-add" -> AddProviderChooseRoute
         value.startsWith("provider-edit:") -> value.removePrefix("provider-edit:").split(":", limit=2).let { ProviderEditorRoute(it[0].ifBlank { null }, it.getOrNull(1)?.ifBlank { null }) }
@@ -62,7 +78,7 @@ object TopLevelNavigationPolicy {
     fun tabFor(route: AppRoute): TopLevelTab = when (route) {
         HomeRoute, HistoryRoute, is HistoryDetailRoute -> TopLevelTab.HOME
         AiRoute -> TopLevelTab.AI
-        SettingsRouteKey, AboutRoute, DiagnosticsRouteKey, ProviderListRoute, AddProviderChooseRoute, is ProviderEditorRoute, is ProviderModelsRoute, is ProviderQuickTestRoute -> TopLevelTab.SETTINGS
+        SettingsRouteKey, is SettingsCategoryRoute, AboutRoute, DiagnosticsRouteKey, ProviderListRoute, AddProviderChooseRoute, is ProviderEditorRoute, is ProviderModelsRoute, is ProviderQuickTestRoute -> TopLevelTab.SETTINGS
     }
 
     /** Selecting a tab replaces the visible stack, so repeated taps never accumulate destinations. */

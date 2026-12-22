@@ -42,4 +42,21 @@ class AppNavigationPolicyTest {
         assertEquals(listOf<AppRoute>(SettingsRouteKey, AboutRoute), about)
         assertEquals(listOf<AppRoute>(SettingsRouteKey), TopLevelNavigationPolicy.navigateBack(about))
     }
+
+    @Test fun `settings categories use unified back stack and round-trip persistence`() {
+        for (category in SettingsCategory.entries) {
+            val route = SettingsCategoryRoute(category)
+            assertFalse(TopLevelNavigationPolicy.isTopLevel(route))
+            assertEquals(TopLevelTab.SETTINGS, TopLevelNavigationPolicy.tabFor(route))
+            assertEquals(route, AppRouteSavePolicy.decode(AppRouteSavePolicy.encode(route)))
+        }
+        val opened = TopLevelNavigationPolicy.openDetail(listOf(SettingsRouteKey), SettingsCategoryRoute(SettingsCategory.AI))
+        val providers = TopLevelNavigationPolicy.openDetail(opened, ProviderListRoute)
+        assertEquals(
+            listOf<AppRoute>(SettingsRouteKey, SettingsCategoryRoute(SettingsCategory.AI), ProviderListRoute),
+            providers,
+        )
+        assertEquals(opened, TopLevelNavigationPolicy.navigateBack(providers))
+        assertEquals(listOf<AppRoute>(SettingsRouteKey), TopLevelNavigationPolicy.navigateBack(opened))
+    }
 }

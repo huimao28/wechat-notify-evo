@@ -55,10 +55,12 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
@@ -66,6 +68,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -78,12 +82,16 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDateRangePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -108,12 +116,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
 
 data class AiScreenActions(
     val setRange: (AiRange) -> Unit,
+    val setCustomDateRange: (LocalDate, LocalDate) -> Unit = { _, _ -> },
     val selectProviderAndModel: (String, String?) -> Unit,
     val toggleConversation: (String) -> Unit,
     val selectAllConversations: () -> Unit,
+    val selectOnlyConversations: (Set<String>) -> Unit = {},
     val clearConversationSelection: () -> Unit,
     val preview: () -> Unit,
     val sendQuestion: (String) -> Unit,
@@ -208,12 +219,18 @@ fun AiSummaryScreen(
     }
 
     if (showScopeSheet) {
-        ModalBottomSheet(onDismissRequest = { showScopeSheet = false }) {
+        val scopeSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showScopeSheet = false },
+            sheetState = scopeSheetState,
+        ) {
             ScopeSheetContent(
                 state = state,
                 onRange = actions.setRange,
+                onCustomDateRange = actions.setCustomDateRange,
                 onToggle = actions.toggleConversation,
                 onSelectAll = actions.selectAllConversations,
+                onSelectOnly = actions.selectOnlyConversations,
                 onClear = actions.clearConversationSelection,
                 onPreview = {
                     showScopeSheet = false
@@ -307,8 +324,8 @@ fun AiSummaryScreen(
             ) {
                 val scopeLabel = when {
                     !state.historyEnabled -> "本地记录未开启"
-                    state.selectedConversationCount == 0 -> "${state.range.label} · 未选会话"
-                    else -> "${state.range.label} · ${state.selectedConversationCount} 会话 (${state.selectedMessageCount} 条)"
+                    state.selectedConversationCount == 0 -> "${state.rangeLabel} · 未选会话"
+                    else -> "${state.rangeLabel} · ${state.selectedConversationCount} 会话 (${state.selectedMessageCount} 条)"
                 }
                 ExpressiveSelectorPill(
                     label = scopeLabel,
@@ -459,6 +476,7 @@ internal fun ExpressiveFilterPill(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
+    leadingIcon: ImageVector? = null,
 ) {
     val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest
     val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
@@ -474,9 +492,14 @@ internal fun ExpressiveFilterPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (selected) {
+            val icon = when {
+                selected -> Icons.Default.Check
+                leadingIcon != null -> leadingIcon
+                else -> null
+            }
+            if (icon != null) {
                 Icon(
-                    imageVector = Icons.Default.Check,
+                    imageVector = icon,
                     contentDescription = null,
                     tint = fg,
                     modifier = Modifier.size(16.dp),
@@ -911,12 +934,31 @@ private fun FloatingChatInputBar(
 private fun ScopeSheetContent(
     state: AiUiState,
     onRange: (AiRange) -> Unit,
+    onCustomDateRange: (LocalDate, LocalDate) -> Unit,
     onToggle: (String) -> Unit,
     onSelectAll: () -> Unit,
+    onSelectOnly: (Set<String>) -> Unit,
     onClear: () -> Unit,
     onPreview: () -> Unit,
     onClose: () -> Unit,
 ) {
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    val filteredConversations = remember(state.conversations, searchQuery) {
+        AiConversationFilterPolicy.filter(state.conversations, searchQuery)
+    }
+
+    if (showDatePicker) {
+        AiDateRangePickerDialog(
+            initialRange = state.customDateRange,
+            onDismiss = { showDatePicker = false },
+            onConfirm = { start, end ->
+                showDatePicker = false
+                onCustomDateRange(start, end)
+            },
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -932,29 +974,88 @@ private fun ScopeSheetContent(
             Text("消息范围", style = MaterialTheme.typography.titleLarge)
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "关闭") }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AiRange.entries.forEach { range ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(AiRange.TODAY, AiRange.DAYS_3, AiRange.DAYS_7).forEach { range ->
                 ExpressiveFilterPill(
                     label = range.label,
                     selected = state.range == range,
                     onClick = { onRange(range) },
                 )
             }
+            val customLabel = if (state.range == AiRange.CUSTOM && state.customDateRange != null) {
+                state.rangeLabel
+            } else {
+                AiRange.CUSTOM.label
+            }
+            ExpressiveFilterPill(
+                label = customLabel,
+                selected = state.range == AiRange.CUSTOM,
+                leadingIcon = Icons.Default.DateRange,
+                onClick = { showDatePicker = true },
+            )
         }
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("搜索会话名称") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Default.Close, contentDescription = "清除搜索")
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(28.dp),
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val statusText = if (searchQuery.isBlank()) {
+                "已选 ${state.selectedConversationCount} / ${state.conversations.size} 个会话"
+            } else {
+                "匹配 ${filteredConversations.size} 个 · 已选 ${state.selectedConversationCount} 个"
+            }
             Text(
-                "已选 ${state.selectedConversationCount} / ${state.conversations.size} 个会话",
+                text = statusText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            Row {
-                TextButton(onClick = onSelectAll) { Text("全选") }
-                TextButton(onClick = onClear) { Text("清空") }
-                TextButton(onClick = onPreview) { Text("预览原文") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (searchQuery.isBlank()) {
+                    TextButton(
+                        onClick = onSelectAll,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("全选") }
+                } else {
+                    TextButton(
+                        onClick = {
+                            onSelectOnly(filteredConversations.mapTo(linkedSetOf()) { it.stableId })
+                        },
+                        enabled = filteredConversations.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("仅选匹配") }
+                }
+                TextButton(
+                    onClick = onClear,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) { Text("清空") }
+                TextButton(
+                    onClick = onPreview,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) { Text("预览原文") }
             }
         }
         HorizontalDivider()
@@ -965,13 +1066,20 @@ private fun ScopeSheetContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 16.dp),
             )
+        } else if (filteredConversations.isEmpty()) {
+            Text(
+                text = "未找到包含「${searchQuery.trim()}」的会话。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 16.dp),
+            )
         } else {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp),
+                    .heightIn(max = 340.dp),
             ) {
-                items(state.conversations, key = { it.stableId }) { conv ->
+                items(filteredConversations, key = { it.stableId }) { conv ->
                     val checked = conv.stableId in state.selectedIds
                     ListItem(
                         headlineContent = { Text(conv.title) },
@@ -982,6 +1090,87 @@ private fun ScopeSheetContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AiDateRangePickerDialog(
+    initialRange: AiCustomDateRange?,
+    onDismiss: () -> Unit,
+    onConfirm: (LocalDate, LocalDate) -> Unit,
+) {
+    val today = remember { LocalDate.now() }
+    val todayUtcMillis = remember(today) { AiRangePolicy.localDateToUtcPickerMillis(today) }
+    val pickerState = rememberDateRangePickerState(
+        initialSelectedStartDateMillis = initialRange?.startDate?.let(AiRangePolicy::localDateToUtcPickerMillis),
+        initialSelectedEndDateMillis = initialRange?.endDate?.let(AiRangePolicy::localDateToUtcPickerMillis),
+        yearRange = (today.year - 5)..today.year,
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis <= todayUtcMillis
+            override fun isSelectableYear(year: Int): Boolean = year <= today.year
+        },
+    )
+    val startMillis = pickerState.selectedStartDateMillis
+    val endMillis = pickerState.selectedEndDateMillis ?: startMillis
+    val headlineText = remember(startMillis, endMillis) {
+        if (startMillis == null) {
+            "点击选择开始与结束日期（可单选一天）"
+        } else {
+            val s = AiRangePolicy.utcPickerMillisToLocalDate(startMillis)
+            val e = AiRangePolicy.utcPickerMillisToLocalDate(endMillis ?: startMillis)
+            val normalized = AiCustomDateRange(s, e).normalized()
+            if (normalized.startDate == normalized.endDate) {
+                "${normalized.startDate.year}年${normalized.startDate.monthValue}月${normalized.startDate.dayOfMonth}日"
+            } else {
+                "${normalized.startDate.year}/${normalized.startDate.monthValue}/${normalized.startDate.dayOfMonth} - " +
+                    "${normalized.endDate.year}/${normalized.endDate.monthValue}/${normalized.endDate.dayOfMonth}"
+            }
+        }
+    }
+
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                enabled = startMillis != null,
+                onClick = {
+                    if (startMillis != null) {
+                        val s = AiRangePolicy.utcPickerMillisToLocalDate(startMillis)
+                        val e = AiRangePolicy.utcPickerMillisToLocalDate(endMillis ?: startMillis)
+                        onConfirm(s, e)
+                    }
+                },
+            ) {
+                Text("确定")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    ) {
+        DateRangePicker(
+            state = pickerState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(480.dp),
+            title = {
+                Text(
+                    text = "选择日期范围",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(start = 24.dp, top = 16.dp),
+                )
+            },
+            headline = {
+                Text(
+                    text = headlineText,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                )
+            },
+            showModeToggle = true,
+        )
     }
 }
 

@@ -12,10 +12,8 @@ import android.os.Build
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -98,18 +96,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 
-private enum class SettingsPage(val title: String) {
-    HOME("设置"),
-    PERMISSIONS("权限状态"),
-    CORE("核心功能"),
-    PRIVACY("隐私与本地记录"),
-    AI("AI Provider"),
-    BACKGROUND("后台可靠性"),
-    BUBBLES("气泡聊天"),
-    APPEARANCE("外观"),
-    DIAGNOSTICS("诊断与学习"),
-}
-
 private data class SettingsUiState(
     val listenerGranted: Boolean,
     val postGranted: Boolean,
@@ -150,15 +136,116 @@ private data class SettingsActions(
 )
 
 @Composable
-fun SettingsRoute(
+fun SettingsHomeRoute(
+    onOpenCategory: (SettingsCategory) -> Unit,
     onOpenAbout: () -> Unit,
+) {
+    val context = LocalContext.current
+    var listenerGranted by remember { mutableStateOf(isListenerGranted(context)) }
+    var postGranted by remember { mutableStateOf(isPostGranted(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        listenerGranted = isListenerGranted(context)
+        postGranted = isPostGranted(context)
+    }
+    SettingsHomeContent(
+        listenerGranted = listenerGranted,
+        postGranted = postGranted,
+        showPostPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+        onOpenCategory = onOpenCategory,
+        onOpenAbout = onOpenAbout,
+    )
+}
+
+@Composable
+private fun SettingsHomeContent(
+    listenerGranted: Boolean,
+    postGranted: Boolean,
+    showPostPermission: Boolean,
+    onOpenCategory: (SettingsCategory) -> Unit,
+    onOpenAbout: () -> Unit,
+) {
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+    ) { innerPadding ->
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 420.dp),
+            modifier = Modifier.fillMaxSize().consumeWindowInsets(innerPadding),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = innerPadding.calculateTopPadding() + 20.dp,
+                end = 16.dp,
+                bottom = innerPadding.calculateBottomPadding() + 32.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Text(
+                        "设置",
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("搜索设置") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(32.dp),
+                    )
+                    if (searchQuery.isBlank()) IntroCard()
+                }
+            }
+            val entries = listOf(
+                SettingsHomeEntry(
+                    SettingsCategory.PERMISSIONS,
+                    "权限状态",
+                    if (listenerGranted && (!showPostPermission || postGranted)) "通知权限均已就绪" else "有权限需要处理",
+                    Icons.Default.Security,
+                    "权限 通知使用权 发送通知",
+                ),
+                SettingsHomeEntry(SettingsCategory.CORE, "通知功能", "CallStyle、回复、Android Auto、群聊", Icons.Default.Notifications, "核心 CallStyle 回复 Android Auto 群聊"),
+                SettingsHomeEntry(SettingsCategory.PRIVACY, "隐私与本地记录", "本地加密记录与保留策略", Icons.Default.Security, "隐私 记录 本地 加密"),
+                SettingsHomeEntry(SettingsCategory.AI, "AI Provider", "模型、端点与 API Key", Icons.Default.AutoAwesome, "AI Provider 模型 API"),
+                SettingsHomeEntry(SettingsCategory.BACKGROUND, "后台可靠性", "保活、电池优化与应用详情", Icons.Default.BatterySaver, "后台 保活 电池"),
+                SettingsHomeEntry(SettingsCategory.BUBBLES, "气泡聊天", "气泡内直达微信会话", Icons.Default.ChatBubble, "气泡 聊天 直达"),
+                SettingsHomeEntry(SettingsCategory.APPEARANCE, "外观", "头像兼容与通知图标", Icons.Default.Palette, "外观 头像 图标"),
+                SettingsHomeEntry(SettingsCategory.DIAGNOSTICS, "诊断与学习", "诊断、会话学习与监听恢复", Icons.Default.BugReport, "诊断 学习 监听"),
+            )
+            val filtered = entries.filter { searchQuery.isBlank() || (it.title + it.summary + it.keywords).contains(searchQuery.trim(), true) }
+            filtered.forEachIndexed { index, entry ->
+                item {
+                    SettingsCategoryRow(
+                        entry = entry,
+                        colorIndex = index,
+                        onClick = { onOpenCategory(entry.category) },
+                    )
+                }
+            }
+            if (searchQuery.isBlank() || "关于 版本 许可".contains(searchQuery.trim(), true)) item { AboutSection(onOpenAbout) }
+            if (filtered.isEmpty() && searchQuery.isNotBlank() && !"关于 版本 许可".contains(searchQuery.trim(), true)) item(span = { GridItemSpan(maxLineSpan) }) {
+                Text("未找到相关设置", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsCategoryScreen(
+    category: SettingsCategory,
+    onBack: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     privacyContent: @Composable () -> Unit = {},
     aiContent: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
-    var listenerGranted by remember { mutableStateOf(false) }
-    var postGranted by remember { mutableStateOf(false) }
+    var listenerGranted by remember { mutableStateOf(isListenerGranted(context)) }
+    var postGranted by remember { mutableStateOf(isPostGranted(context)) }
     var enabled by remember { mutableStateOf(Prefs.isEnabled(context)) }
     var callStyleEnabled by remember { mutableStateOf(Prefs.isCallStyleEnabled(context)) }
     var replyEnabled by remember { mutableStateOf(Prefs.isReplyEnabled(context)) }
@@ -312,20 +399,49 @@ fun SettingsRoute(
         },
     )
 
-    SettingsScreen(
-        state = state,
-        actions = actions,
-        onShowIconDialog = { showIconDialog = true },
-        onShowLearningChoices = {
-            learningChoices = ConversationStore.allForUser(CurrentUserScope.id())
-                .filter { CurrentUserScope.accepts(it) && it.contentIntent != null }
-                .sortedByDescending { it.notificationPostTime }.map { it to it.snapshotToken }
+    val onShowLearningChoices = {
+        learningChoices = ConversationStore.allForUser(CurrentUserScope.id())
+            .filter { CurrentUserScope.accepts(it) && it.contentIntent != null }
+            .sortedByDescending { it.notificationPostTime }.map { it to it.snapshotToken }
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            TopAppBar(
+                title = { Text(category.title) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+            )
         },
-        onOpenAbout = onOpenAbout,
-        onOpenDiagnostics = onOpenDiagnostics,
-        privacyContent = privacyContent,
-        aiContent = aiContent,
-    )
+    ) { innerPadding ->
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 420.dp),
+            modifier = Modifier.fillMaxSize().consumeWindowInsets(innerPadding),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                end = 16.dp,
+                bottom = innerPadding.calculateBottomPadding() + 32.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            when (category) {
+                SettingsCategory.PERMISSIONS -> item { PermissionsSection(state, actions) }
+                SettingsCategory.CORE -> item { CoreSection(state, actions) }
+                SettingsCategory.PRIVACY -> item { privacyContent() }
+                SettingsCategory.AI -> item { aiContent() }
+                SettingsCategory.BACKGROUND -> item { KeepAliveSection(state, actions) }
+                SettingsCategory.BUBBLES -> item { DirectChatSection(state, actions) }
+                SettingsCategory.APPEARANCE -> item { AppearanceSection(state, actions) { showIconDialog = true } }
+                SettingsCategory.DIAGNOSTICS -> item { DiagnosticsSection(state, actions, onShowLearningChoices, onOpenDiagnostics) }
+            }
+        }
+    }
 
     if (confirmDirectChat) DirectChatRiskDialog(
         onConfirm = {
@@ -360,121 +476,8 @@ fun SettingsRoute(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SettingsScreen(
-    state: SettingsUiState,
-    actions: SettingsActions,
-    onShowIconDialog: () -> Unit,
-    onShowLearningChoices: () -> Unit,
-    onOpenAbout: () -> Unit,
-    onOpenDiagnostics: () -> Unit,
-    privacyContent: @Composable () -> Unit,
-    aiContent: @Composable () -> Unit,
-) {
-    var pageName by rememberSaveable { mutableStateOf(SettingsPage.HOME.name) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    val page = runCatching { SettingsPage.valueOf(pageName) }.getOrDefault(SettingsPage.HOME)
-    fun open(target: SettingsPage) { pageName = target.name; searchQuery = "" }
-    fun goHome() { pageName = SettingsPage.HOME.name }
-    BackHandler(enabled = page != SettingsPage.HOME, onBack = ::goHome)
-
-    AnimatedContent(
-        targetState = page,
-        transitionSpec = {
-            if (targetState == SettingsPage.HOME) {
-                GoogleSettingsTransitions.backward()
-            } else {
-                GoogleSettingsTransitions.forward()
-            }
-        },
-        label = "SettingsPageTransition",
-    ) { currentPage ->
-        Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
-            topBar = {
-                if (currentPage != SettingsPage.HOME) {
-                    TopAppBar(
-                        title = { Text(currentPage.title) },
-                        navigationIcon = {
-                            IconButton(onClick = ::goHome) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                            }
-                        },
-                    )
-                }
-            },
-        ) { innerPadding ->
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 420.dp),
-                modifier = Modifier.fillMaxSize().consumeWindowInsets(innerPadding),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    top = innerPadding.calculateTopPadding() + if (currentPage == SettingsPage.HOME) 20.dp else 8.dp,
-                    end = 16.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 32.dp,
-                ),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                when (currentPage) {
-                    SettingsPage.HOME -> {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                                Text("设置", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp))
-                                OutlinedTextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    placeholder = { Text("搜索设置") },
-                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(32.dp),
-                                )
-                                if (searchQuery.isBlank()) IntroCard()
-                            }
-                        }
-                        val entries = listOf(
-                            SettingsHomeEntry(SettingsPage.PERMISSIONS, "权限状态", if (state.listenerGranted && (!state.showPostPermission || state.postGranted)) "通知权限均已就绪" else "有权限需要处理", Icons.Default.Security, "权限 通知使用权 发送通知"),
-                            SettingsHomeEntry(SettingsPage.CORE, "通知功能", "CallStyle、回复、Android Auto、群聊", Icons.Default.Notifications, "核心 CallStyle 回复 Android Auto 群聊"),
-                            SettingsHomeEntry(SettingsPage.PRIVACY, "隐私与本地记录", "本地加密记录与保留策略", Icons.Default.Security, "隐私 记录 本地 加密"),
-                            SettingsHomeEntry(SettingsPage.AI, "AI Provider", "模型、端点与 API Key", Icons.Default.AutoAwesome, "AI Provider 模型 API"),
-                            SettingsHomeEntry(SettingsPage.BACKGROUND, "后台可靠性", "保活、电池优化与应用详情", Icons.Default.BatterySaver, "后台 保活 电池"),
-                            SettingsHomeEntry(SettingsPage.BUBBLES, "气泡聊天", "气泡内直达微信会话", Icons.Default.ChatBubble, "气泡 聊天 直达"),
-                            SettingsHomeEntry(SettingsPage.APPEARANCE, "外观", "头像兼容与通知图标", Icons.Default.Palette, "外观 头像 图标"),
-                            SettingsHomeEntry(SettingsPage.DIAGNOSTICS, "诊断与学习", "诊断、会话学习与监听恢复", Icons.Default.BugReport, "诊断 学习 监听"),
-                        )
-                        val filtered = entries.filter { searchQuery.isBlank() || (it.title + it.summary + it.keywords).contains(searchQuery.trim(), true) }
-                        filtered.forEachIndexed { index, entry ->
-                            item {
-                                SettingsCategoryRow(
-                                    entry = entry,
-                                    colorIndex = index,
-                                    onClick = { open(entry.page) },
-                                )
-                            }
-                        }
-                        if (searchQuery.isBlank() || "关于 版本 许可".contains(searchQuery.trim(), true)) item { AboutSection(onOpenAbout) }
-                        if (filtered.isEmpty() && searchQuery.isNotBlank() && !"关于 版本 许可".contains(searchQuery.trim(), true)) item(span = { GridItemSpan(maxLineSpan) }) {
-                            Text("未找到相关设置", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
-                        }
-                    }
-                    SettingsPage.PERMISSIONS -> item { PermissionsSection(state, actions) }
-                    SettingsPage.CORE -> item { CoreSection(state, actions) }
-                    SettingsPage.PRIVACY -> item { privacyContent() }
-                    SettingsPage.AI -> item { aiContent() }
-                    SettingsPage.BACKGROUND -> item { KeepAliveSection(state, actions) }
-                    SettingsPage.BUBBLES -> item { DirectChatSection(state, actions) }
-                    SettingsPage.APPEARANCE -> item { AppearanceSection(state, actions, onShowIconDialog) }
-                    SettingsPage.DIAGNOSTICS -> item { DiagnosticsSection(state, actions, onShowLearningChoices, onOpenDiagnostics) }
-                }
-            }
-        }
-    }
-}
-
 private data class SettingsHomeEntry(
-    val page: SettingsPage,
+    val category: SettingsCategory,
     val title: String,
     val summary: String,
     val icon: ImageVector,
@@ -949,29 +952,17 @@ private fun isPostGranted(context: Context): Boolean {
     return context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 }
 
-private val previewState = SettingsUiState(
-    listenerGranted = true,
-    postGranted = false,
-    showPostPermission = true,
-    enabled = true,
-    callStyleEnabled = true,
-    replyEnabled = true,
-    androidAutoCompatMode = Prefs.ANDROID_AUTO_MODE_AUTO,
-    groupEnabled = true,
-    keepAliveEnabled = false,
-    directChatEnabled = false,
-    circularAvatarEnabled = true,
-    iconChoice = Prefs.ICON_DEFAULT,
-    hasCustomIcon = false,
-    learningBusy = false,
-    learningStatus = "等待操作",
-)
-
 @Preview(name = "Phone", widthDp = 412, heightDp = 892, showBackground = true)
 @Preview(name = "Tablet", widthDp = 840, heightDp = 900, showBackground = true)
 @Composable
 private fun SettingsScreenPreview() {
     WeChatNotifyEvoTheme(dynamicColor = false) {
-        SettingsScreen(previewState, SettingsActions(), {}, {}, {}, {}, {}, {})
+        SettingsHomeContent(
+            listenerGranted = true,
+            postGranted = false,
+            showPostPermission = true,
+            onOpenCategory = {},
+            onOpenAbout = {},
+        )
     }
 }

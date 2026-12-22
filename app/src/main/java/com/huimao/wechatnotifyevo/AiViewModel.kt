@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 data class AiUiState(
     val config: AiConfig = AiConfig(),
@@ -18,6 +19,7 @@ data class AiUiState(
     val selectedProviderId: String? = null,
     val phase: AiPhase = AiPhase.Idle,
     val range: AiRange = AiRange.TODAY,
+    val customDateRange: AiCustomDateRange? = null,
     val historyEnabled: Boolean = false,
     val conversations: List<ConversationHistorySummary> = emptyList(),
     val selectedIds: Set<String> = emptySet(),
@@ -37,6 +39,9 @@ data class AiUiState(
 
     val selectedMessageCount: Int
         get() = conversations.filter { it.stableId in selectedIds }.sumOf { it.messageCount }
+
+    val rangeLabel: String
+        get() = AiRangePolicy.label(range, customDateRange)
 }
 
 class AiViewModel(application: Application) : AndroidViewModel(application) {
@@ -141,10 +146,23 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setRange(range: AiRange) {
-        if (mutableState.value.range == range) return
+        if (mutableState.value.range == range && range != AiRange.CUSTOM) return
         mutableState.update {
             it.copy(
                 range = range,
+                customSelection = false,
+                prepared = AiPreparedPayload(emptyList(), "", 0, 0),
+            )
+        }
+        loadConversations()
+    }
+
+    fun setCustomDateRange(startDate: LocalDate, endDate: LocalDate) {
+        val normalized = AiCustomDateRange(startDate, endDate).normalized()
+        mutableState.update {
+            it.copy(
+                range = AiRange.CUSTOM,
+                customDateRange = normalized,
                 customSelection = false,
                 prepared = AiPreparedPayload(emptyList(), "", 0, 0),
             )
@@ -169,6 +187,16 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun selectOnlyConversations(ids: Set<String>) = mutableState.update { state ->
+        val availableIds = state.conversations.mapTo(hashSetOf()) { it.stableId }
+        val filtered = ids.filterTo(linkedSetOf()) { it in availableIds }
+        state.copy(
+            selectedIds = filtered,
+            customSelection = filtered.size != availableIds.size,
+            prepared = AiPreparedPayload(emptyList(), "", 0, 0),
+        )
+    }
+
     fun clearConversationSelection() = mutableState.update { state ->
         state.copy(
             selectedIds = emptySet(),
@@ -180,11 +208,16 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
     fun loadConversations() {
         viewModelScope.launch {
             mutableState.update { it.copy(loading = true) }
-            val currentRange = mutableState.value.range
+            val currentState = mutableState.value
+            val window = timeWindow(currentState)
             runCatching {
                 val settings = HistoryPreferences.snapshot(app)
-                val list = if (!settings.enabled) emptyList() else repository.conversationPage(cutoff(currentRange), 100)
-                    .filterNot { it.stableId in settings.excludedStableConversationIds }
+                val list = if (!settings.enabled) {
+                    emptyList()
+                } else {
+                    repository.conversationPageInRange(window.startMillis, window.endExclusiveMillis, 200)
+                        .filterNot { it.stableId in settings.excludedStableConversationIds }
+                }
                 settings.enabled to list
             }.onSuccess { (enabled, list) ->
                 mutableState.update { state ->
@@ -215,8 +248,11 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             mutableState.update { it.copy(loading = true) }
+            val window = timeWindow(state)
             runCatching {
-                val all = state.selectedIds.flatMap { id -> repository.conversationMessages(id, cutoff(state.range), AI_MAX_MESSAGES) }
+                val all = state.selectedIds.flatMap { id ->
+                    repository.conversationMessagesInRange(id, window.startMillis, window.endExclusiveMillis, AI_MAX_MESSAGES)
+                }
                 AiPromptBuilder.prepare(all, state.selectedIds)
             }.onSuccess { payload ->
                 mutableState.update { it.copy(prepared = payload, loading = false) }
@@ -250,6 +286,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         requestJob = viewModelScope.launch {
             var key: CharArray? = null
             try {
+                val window = timeWindow(state)
                 val (loadedKey, payload) = withContext(Dispatchers.IO) {
                     val secret = secrets.get(state.config.providerId)
                         ?: throw AiClientException("API Key 未配置，请先在设置中配置")
@@ -257,7 +294,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                         AiPreparedPayload(emptyList(), "", 0, 0)
                     } else {
                         val all = state.selectedIds.flatMap { id ->
-                            repository.conversationMessages(id, cutoff(state.range), AI_MAX_MESSAGES)
+                            repository.conversationMessagesInRange(id, window.startMillis, window.endExclusiveMillis, AI_MAX_MESSAGES)
                         }
                         AiPromptBuilder.prepare(all, state.selectedIds)
                     }
@@ -388,6 +425,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cancel() { requestJob?.cancel(); requestJob = null }
-    private fun cutoff(range: AiRange) = AiRangePolicy.cutoff(range, System.currentTimeMillis())
+    private fun timeWindow(state: AiUiState): AiTimeWindow =
+        AiRangePolicy.window(state.range, state.customDateRange, System.currentTimeMillis())
     override fun onCleared() { cancel(); super.onCleared() }
 }

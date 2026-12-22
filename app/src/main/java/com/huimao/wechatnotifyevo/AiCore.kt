@@ -2,7 +2,9 @@ package com.huimao.wechatnotifyevo
 
 import java.net.URI
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 const val AI_MAX_MESSAGES = 1000
@@ -25,12 +27,84 @@ object AiEndpointValidator {
     }
 }
 
-enum class AiRange(val label: String, val days: Int) { TODAY("今天", 1), DAYS_3("3天", 3), DAYS_7("7天", 7) }
+enum class AiRange(val label: String, val days: Int) {
+    TODAY("今天", 1),
+    DAYS_3("3天", 3),
+    DAYS_7("7天", 7),
+    CUSTOM("自定义日期", 0),
+}
+
+data class AiCustomDateRange(
+    val startDate: LocalDate,
+    val endDate: LocalDate,
+) {
+    fun normalized(): AiCustomDateRange =
+        if (endDate.isBefore(startDate)) AiCustomDateRange(endDate, startDate) else this
+}
+
+data class AiTimeWindow(
+    val startMillis: Long,
+    val endExclusiveMillis: Long? = null,
+)
 
 object AiRangePolicy {
     fun cutoff(range: AiRange, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long = when (range) {
-        AiRange.TODAY -> Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        AiRange.TODAY, AiRange.CUSTOM ->
+            Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
         else -> now - range.days.toLong() * 24 * 60 * 60 * 1000
+    }
+
+    fun window(
+        range: AiRange,
+        customDateRange: AiCustomDateRange?,
+        now: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): AiTimeWindow {
+        if (range == AiRange.CUSTOM && customDateRange != null) {
+            val normalized = customDateRange.normalized()
+            val start = normalized.startDate.atStartOfDay(zone).toInstant().toEpochMilli()
+            val endExclusive = normalized.endDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            return AiTimeWindow(startMillis = start, endExclusiveMillis = endExclusive)
+        }
+        return AiTimeWindow(startMillis = cutoff(range, now, zone), endExclusiveMillis = null)
+    }
+
+    fun label(
+        range: AiRange,
+        customDateRange: AiCustomDateRange?,
+        now: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        if (range != AiRange.CUSTOM || customDateRange == null) return range.label
+        val normalized = customDateRange.normalized()
+        val currentYear = Instant.ofEpochMilli(now).atZone(zone).year
+        fun fmt(date: LocalDate, includeYear: Boolean): String =
+            if (includeYear) "${date.year}/${date.monthValue}/${date.dayOfMonth}"
+            else "${date.monthValue}/${date.dayOfMonth}"
+        val includeYear = normalized.startDate.year != currentYear || normalized.endDate.year != currentYear
+        return if (normalized.startDate == normalized.endDate) {
+            fmt(normalized.startDate, includeYear)
+        } else {
+            "${fmt(normalized.startDate, includeYear)} - ${fmt(normalized.endDate, includeYear)}"
+        }
+    }
+
+    /** Material 3 DateRangePicker represents dates as UTC midnight timestamps. */
+    fun utcPickerMillisToLocalDate(millis: Long): LocalDate =
+        Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+
+    fun localDateToUtcPickerMillis(date: LocalDate): Long =
+        date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+}
+
+object AiConversationFilterPolicy {
+    fun filter(
+        conversations: List<ConversationHistorySummary>,
+        query: String,
+    ): List<ConversationHistorySummary> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return conversations
+        return conversations.filter { it.title.contains(trimmed, ignoreCase = true) }
     }
 }
 

@@ -142,6 +142,43 @@ class AiCoreTest {
         assertEquals("晚上好", HomeGreetingPolicy.greeting(evening, zone))
     }
 
+    @Test fun customDateRangeComputesInclusiveDayWindowAndFormatsLabels() {
+        val zone = java.time.ZoneOffset.ofHours(8)
+        val now = java.time.ZonedDateTime.of(2026, 12, 22, 20, 15, 0, 0, zone).toInstant().toEpochMilli()
+        val reversed = AiCustomDateRange(java.time.LocalDate.of(2026, 12, 15), java.time.LocalDate.of(2026, 12, 10))
+        val window = AiRangePolicy.window(AiRange.CUSTOM, reversed, now, zone)
+        assertEquals(
+            java.time.ZonedDateTime.of(2026, 12, 10, 0, 0, 0, 0, zone).toInstant().toEpochMilli(),
+            window.startMillis,
+        )
+        assertEquals(
+            java.time.ZonedDateTime.of(2026, 12, 16, 0, 0, 0, 0, zone).toInstant().toEpochMilli(),
+            window.endExclusiveMillis,
+        )
+        assertEquals("12/10 - 12/15", AiRangePolicy.label(AiRange.CUSTOM, reversed, now, zone))
+
+        val singleDay = AiCustomDateRange(java.time.LocalDate.of(2026, 12, 18), java.time.LocalDate.of(2026, 12, 18))
+        assertEquals("12/18", AiRangePolicy.label(AiRange.CUSTOM, singleDay, now, zone))
+
+        val crossYear = AiCustomDateRange(java.time.LocalDate.of(2025, 12, 28), java.time.LocalDate.of(2026, 1, 3))
+        assertEquals("2025/12/28 - 2026/1/3", AiRangePolicy.label(AiRange.CUSTOM, crossYear, now, zone))
+
+        val date = java.time.LocalDate.of(2026, 12, 18)
+        assertEquals(date, AiRangePolicy.utcPickerMillisToLocalDate(AiRangePolicy.localDateToUtcPickerMillis(date)))
+    }
+
+    @Test fun conversationFilterMatchesCaseInsensitivelyAndTrims() {
+        val list = listOf(
+            ConversationHistorySummary("1", "微信支付", 100L, 15, false),
+            ConversationHistorySummary("2", "Android Dev 群", 200L, 42, false),
+            ConversationHistorySummary("3", "家人群", 300L, 7, false),
+        )
+        assertEquals(3, AiConversationFilterPolicy.filter(list, "   ").size)
+        assertEquals(listOf("2"), AiConversationFilterPolicy.filter(list, "  dev ").map { it.stableId })
+        assertEquals(listOf("1"), AiConversationFilterPolicy.filter(list, "支付").map { it.stableId })
+        assertTrue(AiConversationFilterPolicy.filter(list, "不存在").isEmpty())
+    }
+
     private fun sampleMessages(count: Int) = (0 until count).map { message(it.toLong(), "消息$it") }
     private fun message(id: Long, text: String, incoming: Boolean = true, source: String = "wechat_evolved_notification") = StoredHistoryMessage(
         id, "a", "会话", "发送者", text, id, "CHAT", incoming, source,

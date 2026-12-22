@@ -89,6 +89,29 @@ class HistoryRepositoryTest {
         assertEquals(listOf("m5", "m6"), repository.messages(0, 10).map { it.text })
     }
 
+    @Test
+    fun rangeQueriesFilterByStartAndExclusiveEnd() = runBlocking {
+        val dao = FakeHistoryDao()
+        val repository = HistoryRepository(
+            dao = dao,
+            settingsSource = HistorySettingsSource { HistorySettingsSnapshot(enabled = true, retention = Retention.FOREVER, maxRows = null) },
+            crypto = FakeHistoryCrypto(),
+            ioDispatcher = Dispatchers.Unconfined,
+            now = { NOW },
+        )
+        repository.record(sample().copy(conversationStableId = "c1", title = "早期会话", text = "early", timestamp = 1_000L))
+        repository.record(sample().copy(conversationStableId = "c1", title = "区间会话", text = "in-1", timestamp = 2_000L))
+        repository.record(sample().copy(conversationStableId = "c2", title = "区间会话2", text = "in-2", timestamp = 2_500L))
+        repository.record(sample().copy(conversationStableId = "c1", title = "区间会话", text = "at-end", timestamp = 3_000L))
+
+        val summaries = repository.conversationPageInRange(2_000L, 3_000L, 20)
+        assertEquals(listOf("c2", "c1"), summaries.map { it.stableId })
+        assertEquals(listOf(1, 1), summaries.map { it.messageCount })
+
+        val msgs = repository.conversationMessagesInRange("c1", 2_000L, 3_000L, 20)
+        assertEquals(listOf("in-1"), msgs.map { it.text })
+    }
+
     private fun sample() = HistoryMessage(
         conversationStableId = "stable-a",
         title = "title",
@@ -145,10 +168,32 @@ private class FakeHistoryDao : HistoryDao {
             .drop(offset)
             .take(limit)
 
+    override suspend fun conversationMessagesInRange(
+        id: String,
+        from: Long,
+        untilExclusive: Long,
+        limit: Int,
+        offset: Int,
+    ) = rows
+        .filter { it.conversationStableId == id && it.timestamp >= from && it.timestamp < untilExclusive }
+        .sortedBy { it.timestamp }
+        .drop(offset)
+        .take(limit)
+
     override suspend fun count(): Int = rows.size
 
     override suspend fun conversationSummaries(from: Long, limit: Int, offset: Int): List<ConversationSummaryEntity> =
         rows.filter { it.timestamp >= from }.groupBy { it.conversationStableId }
+            .map { (id, messages) -> ConversationSummaryEntity(id, messages.maxOf { it.timestamp }, messages.size) }
+            .sortedByDescending { it.lastTimestamp }.drop(offset).take(limit)
+
+    override suspend fun conversationSummariesInRange(
+        from: Long,
+        untilExclusive: Long,
+        limit: Int,
+        offset: Int,
+    ): List<ConversationSummaryEntity> =
+        rows.filter { it.timestamp >= from && it.timestamp < untilExclusive }.groupBy { it.conversationStableId }
             .map { (id, messages) -> ConversationSummaryEntity(id, messages.maxOf { it.timestamp }, messages.size) }
             .sortedByDescending { it.lastTimestamp }.drop(offset).take(limit)
 
