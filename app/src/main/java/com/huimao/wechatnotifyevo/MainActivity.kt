@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.huimao.wechatnotifyevo
 
 import android.os.Build
@@ -5,15 +7,20 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +67,9 @@ private fun AppContent(
     var aiFocusSignal by remember { mutableStateOf(0) }
     val current = backStack.lastOrNull() ?: HomeRoute
     val selectedTab = TopLevelNavigationPolicy.tabFor(current)
+    val imeVisible = WindowInsets.isImeVisible
+    val defaultSuiteType = NavigationSuiteScaffoldDefaults.navigationSuiteType(currentWindowAdaptiveInfo())
+    val layoutType = if (imeVisible) NavigationSuiteType.None else defaultSuiteType
 
     fun switchTab(tab: TopLevelTab) {
         backStack = TopLevelNavigationPolicy.switchStack(backStack, tab)
@@ -81,6 +91,7 @@ private fun AppContent(
     }
 
     NavigationSuiteScaffold(
+        layoutType = layoutType,
         navigationSuiteItems = {
             TopLevelTab.entries.forEach { tab ->
                 item(
@@ -109,14 +120,33 @@ private fun AppContent(
                             aiFocusSignal++
                             switchTab(TopLevelTab.AI)
                         },
+                        onAskPrompt = { prompt ->
+                            switchTab(TopLevelTab.AI)
+                            aiViewModel.sendQuestion(prompt)
+                        },
                         onOpenSettings = { switchTab(TopLevelTab.SETTINGS) },
                     )
                 }
                 entry<HistoryRoute> {
-                    HistoryScreen(historyState, historyViewModel::setRange, { id -> historyViewModel.openConversation(id); openDetail(HistoryDetailRoute(id)) }, historyViewModel::loadMoreConversations, historyViewModel::clearAll)
+                    HistoryScreen(
+                        state = historyState,
+                        onRange = historyViewModel::setRange,
+                        onOpen = { id ->
+                            historyViewModel.openConversation(id)
+                            openDetail(HistoryDetailRoute(id))
+                        },
+                        onLoadMore = historyViewModel::loadMoreConversations,
+                        onClear = historyViewModel::clearAll,
+                    )
                 }
                 entry<HistoryDetailRoute> {
-                    HistoryDetailScreen(historyState, ::navigateBack, historyViewModel::loadMoreMessages, historyViewModel::deleteConversation, historyViewModel::clearAll)
+                    HistoryDetailScreen(
+                        state = historyState,
+                        onBack = ::navigateBack,
+                        onLoadMore = historyViewModel::loadMoreMessages,
+                        onDelete = historyViewModel::deleteConversation,
+                        onClear = historyViewModel::clearAll,
+                    )
                 }
                 entry<AiRoute> {
                     AiSummaryScreen(
@@ -162,8 +192,8 @@ private fun AppContent(
 
 private fun TopLevelTab.icon(): ImageVector = when (this) {
     TopLevelTab.HOME -> Icons.Default.Home
-    TopLevelTab.HISTORY -> Icons.AutoMirrored.Filled.List
-    TopLevelTab.AI -> Icons.Default.Star
+    TopLevelTab.HISTORY -> Icons.Default.ChatBubble
+    TopLevelTab.AI -> Icons.Default.AutoAwesome
     TopLevelTab.SETTINGS -> Icons.Default.Settings
     TopLevelTab.ABOUT -> Icons.Default.Info
 }

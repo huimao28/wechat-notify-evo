@@ -16,42 +16,90 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 private val ExpressiveShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(20.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(22.dp),
     large = RoundedCornerShape(28.dp),
     extraLarge = RoundedCornerShape(36.dp),
 )
 
 private val ExpressiveTypography = Typography().let { base ->
     base.copy(
-        headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+        displaySmall = base.displaySmall.copy(
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.5).sp,
+        ),
+        headlineLarge = base.headlineLarge.copy(
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.4).sp,
+        ),
+        headlineMedium = base.headlineMedium.copy(
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.25).sp,
+        ),
+        headlineSmall = base.headlineSmall.copy(
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.15).sp,
+        ),
         titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold),
         titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        titleSmall = base.titleSmall.copy(fontWeight = FontWeight.SemiBold),
         labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        labelMedium = base.labelMedium.copy(fontWeight = FontWeight.Medium),
     )
 }
 
 private val WneLightColors = lightColorScheme(
-    primary = Color(0xFF006B58),
+    primary = Color(0xFF006B56),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFF9EF2D8),
-    onPrimaryContainer = Color(0xFF002019),
-    secondary = Color(0xFF4B635A),
-    tertiary = Color(0xFF3D6473),
+    primaryContainer = Color(0xFFA7F3DA),
+    onPrimaryContainer = Color(0xFF002118),
+    secondary = Color(0xFF47645A),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFCBE9DC),
+    onSecondaryContainer = Color(0xFF042018),
+    tertiary = Color(0xFF3A6278),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFC3E8FF),
+    onTertiaryContainer = Color(0xFF001E2D),
+    background = Color(0xFFF6FAF7),
+    surface = Color(0xFFF6FAF7),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF0F5F2),
+    surfaceContainer = Color(0xFFEAF0EC),
+    surfaceContainerHigh = Color(0xFFE4EAE6),
+    surfaceContainerHighest = Color(0xFFDEE4E0),
     error = Color(0xFFBA1A1A),
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF410002),
 )
 
 private val WneDarkColors = darkColorScheme(
-    primary = Color(0xFF82D5BD),
-    onPrimary = Color(0xFF00382D),
-    primaryContainer = Color(0xFF005143),
-    onPrimaryContainer = Color(0xFF9EF2D8),
-    secondary = Color(0xFFB2CCC1),
-    tertiary = Color(0xFFA5CDDE),
+    primary = Color(0xFF8AD6BE),
+    onPrimary = Color(0xFF00382C),
+    primaryContainer = Color(0xFF005140),
+    onPrimaryContainer = Color(0xFFA7F3DA),
+    secondary = Color(0xFFB0CCC0),
+    onSecondary = Color(0xFF1B352D),
+    secondaryContainer = Color(0xFF324C43),
+    onSecondaryContainer = Color(0xFFCBE9DC),
+    tertiary = Color(0xFFA3CCE4),
+    onTertiary = Color(0xFF043448),
+    tertiaryContainer = Color(0xFF214B60),
+    onTertiaryContainer = Color(0xFFC3E8FF),
+    background = Color(0xFF101513),
+    surface = Color(0xFF101513),
+    surfaceContainerLowest = Color(0xFF0B0F0E),
+    surfaceContainerLow = Color(0xFF181D1B),
+    surfaceContainer = Color(0xFF1C211F),
+    surfaceContainerHigh = Color(0xFF262C29),
+    surfaceContainerHighest = Color(0xFF313734),
     error = Color(0xFFFFB4AB),
+    errorContainer = Color(0xFF93000A),
+    onErrorContainer = Color(0xFFFFDAD6),
 )
 
 @Composable

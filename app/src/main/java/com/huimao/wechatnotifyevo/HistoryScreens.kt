@@ -4,7 +4,10 @@ package com.huimao.wechatnotifyevo
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,28 +20,34 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -48,6 +57,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +66,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -72,6 +84,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Date
+import kotlin.math.abs
 
 object HomeGreetingPolicy {
     fun dateHeader(nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String {
@@ -107,6 +120,7 @@ fun HomeScreen(
     onOpenHistory: () -> Unit,
     onOpenConversation: (String) -> Unit,
     onOpenAi: () -> Unit,
+    onAskPrompt: (String) -> Unit = { onOpenAi() },
     onOpenSettings: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -124,17 +138,17 @@ fun HomeScreen(
     val greeting = remember(nowMillis) { HomeGreetingPolicy.greeting(nowMillis) }
     val todayMessages = remember(state.todayConversations) { state.todayConversations.sumOf { it.messageCount } }
     val todayCount = state.todayConversations.size
-    val latestToday = state.todayConversations.firstOrNull()
+    val recentToday = remember(state.todayConversations) { state.todayConversations.take(3) }
     val timeFormat = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing),
+                .windowInsetsPadding(WindowInsets.statusBars),
         ) {
             Column(
                 modifier = Modifier
@@ -142,74 +156,138 @@ fun HomeScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(top = 18.dp, bottom = 104.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
+                // Editorial Material 3 Expressive header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = dateHeader,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
                             text = greeting,
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.displaySmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        IconButton(onClick = onOpenHistory) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.List,
-                                contentDescription = "消息记录",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalIconButton(
+                            onClick = onOpenHistory,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                        ) {
+                            Icon(Icons.Default.ChatBubble, contentDescription = "消息记录", modifier = Modifier.size(20.dp))
                         }
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = "设置",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
+                        FilledTonalIconButton(
+                            onClick = onOpenSettings,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                        ) {
+                            Icon(Icons.Default.Settings, contentDescription = "设置", modifier = Modifier.size(20.dp))
                         }
                     }
                 }
 
-                // Classing-inspired serene briefing card
+                // Expressive hero briefing card
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(32.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    shadowElevation = 6.dp,
-                    tonalElevation = 1.dp,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
                 ) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier.padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
+                        // Top status badges row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val badgeBg = when {
+                                !listenerGranted -> MaterialTheme.colorScheme.errorContainer
+                                listenerConnected -> MaterialTheme.colorScheme.primaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                            }
+                            val badgeFg = when {
+                                !listenerGranted -> MaterialTheme.colorScheme.onErrorContainer
+                                listenerConnected -> MaterialTheme.colorScheme.onPrimaryContainer
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            val dotColor = when {
+                                !listenerGranted -> MaterialTheme.colorScheme.error
+                                listenerConnected -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.outline
+                            }
+                            val statusText = when {
+                                !listenerGranted -> "未授予通知权限"
+                                listenerConnected -> "监听运行中"
+                                else -> "监听待连接"
+                            }
+                            Surface(shape = CircleShape, color = badgeBg) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor),
+                                    )
+                                    Text(
+                                        text = statusText,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = badgeFg,
+                                    )
+                                }
+                            }
+                            if (state.stats.count > 0) {
+                                Surface(
+                                    onClick = onOpenHistory,
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                ) {
+                                    Text(
+                                        text = "累计 ${state.stats.count} 条",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Primary expressive metric
                         val headline = when {
                             !listenerGranted -> "需要通知使用权"
-                            !state.settings.enabled -> "本地记录未开启"
+                            !state.settings.enabled -> "本地记录已关闭"
                             todayMessages == 0 -> "今日暂无新消息"
-                            else -> "今日捕获 $todayMessages 条消息"
+                            else -> "今日 $todayMessages 条消息"
                         }
                         val subline = when {
                             !listenerGranted -> "授权后才能进化微信通知并同步捕获消息"
-                            !state.settings.enabled -> "开启本地加密记录后，即可随时向 AI 提问"
-                            todayMessages == 0 -> if (listenerConnected) "监听运行中 · 累计保存 ${state.stats.count} 条" else "监听待连接 · 累计保存 ${state.stats.count} 条"
-                            else -> "今天共 $todayCount 个会话${if (listenerConnected) " · 监听已连接" else ""}"
+                            !state.settings.enabled -> "开启本机加密记录后，即可用 AI 随时问答"
+                            todayMessages == 0 -> "收到微信通知后会自动整理到这里"
+                            else -> "来自 $todayCount 个活跃会话 · 仅存本机并加密"
                         }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = headline,
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.headlineLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
@@ -219,50 +297,53 @@ fun HomeScreen(
                             )
                         }
 
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    when {
-                                        !listenerGranted -> Modifier.clickable {
-                                            runCatching {
-                                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                                            }
+                        // Nested soft preview block
+                        when {
+                            !listenerGranted -> {
+                                Surface(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                                         }
-                                        state.settings.enabled && latestToday != null -> Modifier.clickable {
-                                            onOpenConversation(latestToday.stableId)
-                                        }
-                                        state.settings.enabled -> Modifier.clickable(onClick = onOpenHistory)
-                                        else -> Modifier
-                                    }
-                                ),
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        ) {
-                            when {
-                                !listenerGranted -> {
-                                    Column(
-                                        modifier = Modifier.padding(18.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
-                                        Text(
-                                            "权限待处理",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.error,
-                                        )
-                                        Text(
-                                            "点击前往开启通知使用权",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        Text(
-                                            "仅处理本机微信通知，不上传任何消息",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        Column(
+                                            modifier = Modifier.weight(1f).padding(end = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                "前往系统设置授权",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                            )
+                                            Text(
+                                                "仅监听微信通知，绝不后台上传聊天内容",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f),
+                                            )
+                                        }
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.ArrowForward,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onErrorContainer,
                                         )
                                     }
                                 }
-                                !state.settings.enabled -> {
+                            }
+                            !state.settings.enabled -> {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -280,72 +361,149 @@ fun HomeScreen(
                                                 color = MaterialTheme.colorScheme.onSurface,
                                             )
                                             Text(
-                                                "仅保存在本机并由 Keystore 加密",
+                                                "Android Keystore 加密，支持随时清空",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
-                                        Switch(
-                                            checked = false,
-                                            onCheckedChange = onToggleRecording,
-                                        )
+                                        Switch(checked = false, onCheckedChange = onToggleRecording)
                                     }
                                 }
-                                latestToday != null -> {
-                                    Column(
-                                        modifier = Modifier.padding(18.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            }
+                            recentToday.isNotEmpty() -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    recentToday.forEach { conv ->
+                                        Surface(
+                                            onClick = { onOpenConversation(conv.stableId) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(20.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                MonogramAvatar(title = conv.title, size = 38.dp)
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                ) {
+                                                    Text(
+                                                        text = conv.title,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        text = "最近活跃 ${timeFormat.format(Date(conv.lastTimestamp))}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                                ) {
+                                                    Text(
+                                                        text = "${conv.messageCount} 条",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (todayCount > recentToday.size) {
+                                        TextButton(
+                                            onClick = onOpenHistory,
+                                            modifier = Modifier.align(Alignment.End),
+                                        ) {
+                                            Text("查看全部 $todayCount 个会话")
+                                        }
+                                    }
+                                }
+                            }
+                            else -> {
+                                Surface(
+                                    onClick = onOpenHistory,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
-                                        Text(
-                                            text = "最近活跃",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
                                         ) {
                                             Text(
-                                                text = timeFormat.format(Date(latestToday.lastTimestamp)),
+                                                "一切就绪",
                                                 style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                             )
                                             Text(
-                                                text = latestToday.title,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                                if (state.stats.count > 0) "点击查看过往 ${state.stats.count} 条加密记录" else "新到的微信通知会自动归档到这里",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
-                                        Text(
-                                            text = "今日 ${latestToday.messageCount} 条消息 · 点击查看详情",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.ArrowForward,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                 }
-                                else -> {
-                                    Column(
-                                        modifier = Modifier.padding(18.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                            }
+                        }
+                    }
+                }
+
+                // Quick-ask expressive chips right on Home
+                if (listenerGranted && state.settings.enabled) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "快捷提问",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            AiChatPromptPolicy.QUICK_PROMPTS.forEach { prompt ->
+                                Surface(
+                                    onClick = { onAskPrompt(prompt) },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Text(
-                                            text = "本地加密记录",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        Icon(
+                                            Icons.Default.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp),
                                         )
                                         Text(
-                                            text = "已就绪，等待微信新消息",
-                                            style = MaterialTheme.typography.titleMedium,
+                                            text = prompt,
+                                            style = MaterialTheme.typography.labelLarge,
                                             color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        Text(
-                                            text = if (state.stats.count > 0) "点击浏览过往 ${state.stats.count} 条记录" else "收到微信通知后会自动归档到这里",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                 }
@@ -355,39 +513,62 @@ fun HomeScreen(
                 }
             }
 
-            // Floating Classing-style "Ask AI" pill anchored at bottom
+            // Signature Classing-style floating AI pill bar
             Surface(
                 onClick = onOpenAi,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 16.dp)
-                    .height(58.dp),
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .heightIn(min = 60.dp),
                 shape = RoundedCornerShape(32.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                shadowElevation = 8.dp,
-                tonalElevation = 2.dp,
+                shadowElevation = 6.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
             ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 22.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                     Text(
-                        text = if (todayMessages > 0) "询问今日 $todayMessages 条微信消息…" else "询问 微信消息助手",
+                        text = if (todayMessages > 0) "询问今日 $todayMessages 条微信消息…" else "询问 微信消息助手…",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = "进入 AI 助手",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -398,29 +579,116 @@ fun HomeScreen(
 fun HistoryScreen(state: HistoryUiState, onRange: (HistoryRange) -> Unit, onOpen: (String) -> Unit, onLoadMore: () -> Unit, onClear: () -> Unit) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     if (confirmClear) ConfirmDialog("清空所有本地记录？", "此操作不可撤销。加密数据库中的全部消息会被删除。", "清空", { confirmClear = false; onClear() }, { confirmClear = false })
-    ScreenList(title = "记录") {
-        item(key = "filters", contentType = "filters") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HistoryRange.entries.forEach { range -> FilterChip(selected = state.range == range, onClick = { onRange(range) }, label = { Text(range.label) }) }
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentWindowInsets = WindowInsets.statusBars,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                title = { Text("消息记录", fontWeight = FontWeight.Bold) },
+                actions = {
+                    if (state.stats.count > 0) {
+                        TextButton(onClick = { confirmClear = true }) { Text("清空") }
+                    }
+                },
+            )
+        },
+    ) { inner ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = inner.calculateTopPadding() + 4.dp,
+                end = 16.dp,
+                bottom = 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "filters", contentType = "filters") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HistoryRange.entries.forEach { range ->
+                        ExpressiveFilterPill(
+                            label = range.label,
+                            selected = state.range == range,
+                            onClick = { onRange(range) },
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "${state.stats.count} 条",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            state.error?.let { error -> item(key = "error", contentType = "error") { CryptoErrorCard(error, onClear) } }
+            if (!state.settings.enabled) {
+                item(key = "off", contentType = "empty") { EmptyCard("本地记录未开启", "前往设置或首页开启后，才会从新的进化通知开始记录。已有通知不会补录。") }
+            } else if (state.conversations.isEmpty() && !state.loading && state.error == null) {
+                item(key = "empty", contentType = "empty") { EmptyCard("暂无记录", "所选时间范围内还没有捕获到会话。") }
+            }
+            items(state.conversations, key = { it.stableId }, contentType = { "conversation" }) { conversation ->
+                val formatter = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+                Surface(
+                    onClick = { onOpen(conversation.stableId) },
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    modifier = Modifier.fillMaxWidth().semantics { role = Role.Button },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        MonogramAvatar(title = conversation.title, size = 44.dp)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = conversation.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${formatter.format(Date(conversation.lastTimestamp))}${if (conversation.titleDecryptionFailed) " · 标题解密失败" else ""}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Text(
+                                text = "${conversation.messageCount} 条",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            if (state.hasMoreConversations) {
+                item(key = "more", contentType = "action") {
+                    FilledTonalButton(
+                        onClick = onLoadMore,
+                        enabled = !state.loading,
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) { Text("加载更多会话") }
+                }
             }
         }
-        state.error?.let { error -> item(key = "error", contentType = "error") { CryptoErrorCard(error, onClear) } }
-        if (!state.settings.enabled) {
-            item(key = "off", contentType = "empty") { EmptyCard("本地记录未开启", "前往设置或首页开启后，才会从新的进化通知开始记录。已有通知不会补录。") }
-        } else if (state.conversations.isEmpty() && !state.loading && state.error == null) {
-            item(key = "empty", contentType = "empty") { EmptyCard("暂无记录", "所选时间范围内还没有捕获到会话。") }
-        }
-        items(state.conversations, key = { it.stableId }, contentType = { "conversation" }) { conversation ->
-            val formatter = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
-            ListItem(
-                headlineContent = { Text(conversation.title) },
-                supportingContent = { Text("${formatter.format(Date(conversation.lastTimestamp))} · ${conversation.messageCount} 条${if (conversation.titleDecryptionFailed) " · 标题解密失败" else ""}") },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { onOpen(conversation.stableId) }.semantics { role = Role.Button },
-            )
-            HorizontalDivider()
-        }
-        if (state.hasMoreConversations) item(key = "more", contentType = "action") { FilledTonalButton(onClick = onLoadMore, enabled = !state.loading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("加载更多会话") } }
-        if (state.stats.count > 0) item(key = "clear", contentType = "action") { TextButton(onClick = { confirmClear = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("清空所有本地记录") } }
     }
 }
 
@@ -432,11 +700,48 @@ fun HistoryDetailScreen(state: HistoryUiState, onBack: () -> Unit, onLoadMore: (
         ?: state.todayConversations.firstOrNull { it.stableId == id }?.title
         ?: "会话记录"
     if (confirmDelete) ConfirmDialog("删除此会话？", "该会话的全部本地记录会被永久删除。", "删除", { confirmDelete = false; onDelete(id) }, { confirmDelete = false })
-    Scaffold(topBar = { TopAppBar(title = { Text(title) }, navigationIcon = { TextButton(onClick = onBack) { Text("返回") } }, actions = { TextButton(onClick = { confirmDelete = true }) { Text("删除") } }) }) { inner ->
-        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, top = inner.calculateTopPadding() + 8.dp, end = 16.dp, bottom = inner.calculateBottomPadding() + 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentWindowInsets = WindowInsets.statusBars,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { confirmDelete = true }) {
+                        Icon(Icons.Default.Delete, contentDescription = "删除此会话")
+                    }
+                },
+            )
+        },
+    ) { inner ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = inner.calculateTopPadding() + 8.dp,
+                end = 16.dp,
+                bottom = 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             state.error?.let { item(key = "error", contentType = "error") { CryptoErrorCard(it, onClear) } }
             items(state.detailMessages, key = { it.id }, contentType = { "message" }) { message -> MessageCard(message) }
-            if (state.hasMoreMessages) item(key = "more", contentType = "action") { FilledTonalButton(onClick = onLoadMore, enabled = !state.loading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("加载更早/更多消息") } }
+            if (state.hasMoreMessages) {
+                item(key = "more", contentType = "action") {
+                    FilledTonalButton(
+                        onClick = onLoadMore,
+                        enabled = !state.loading,
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) { Text("加载更早/更多消息") }
+                }
+            }
         }
     }
 }
@@ -444,11 +749,61 @@ fun HistoryDetailScreen(state: HistoryUiState, onBack: () -> Unit, onLoadMore: (
 @Composable
 private fun MessageCard(message: StoredHistoryMessage) {
     val formatter = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
-    Card(colors = CardDefaults.cardColors(containerColor = if (message.incoming) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.secondaryContainer)) {
+    val sender = message.sender.ifBlank { message.title }
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = if (message.incoming) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(message.sender.ifBlank { message.title }, style = MaterialTheme.typography.labelLarge)
-            Text(message.text, style = MaterialTheme.typography.bodyLarge)
-            Text(formatter.format(Date(message.timestamp)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = sender,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = formatter.format(Date(message.timestamp)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = message.text,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun MonogramAvatar(title: String, size: androidx.compose.ui.unit.Dp) {
+    val palette = listOf(
+        MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer,
+        MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer,
+        MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer,
+        Color(0xFFFDE293) to Color(0xFF3E2D00),
+        Color(0xFFFAD2CF) to Color(0xFF410E0B),
+    )
+    val (bg, fg) = palette[abs(title.hashCode()) % palette.size]
+    val initial = title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "微"
+    Surface(
+        shape = CircleShape,
+        color = bg,
+        modifier = Modifier.size(size),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = initial,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = fg,
+            )
         }
     }
 }
@@ -489,16 +844,12 @@ private fun ExclusionDialog(conversations: List<ConversationHistorySummary>, cur
 }
 
 @Composable
-private fun CryptoErrorCard(error: HistoryUiError, onClear: () -> Unit) { Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Text(if (error == HistoryUiError.KEY_UNAVAILABLE) "无法解密本地记录" else "读取本地记录失败", style = MaterialTheme.typography.titleMedium); Text("密钥可能已失效。为保护隐私，不会显示或导出密文。"); Button(onClick = onClear, modifier = Modifier.heightIn(min = 48.dp)) { Text("清除本地记录") } } } }
-@Composable private fun EmptyCard(title: String, body: String) { Card { Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(title, style = MaterialTheme.typography.titleLarge); Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
+private fun CryptoErrorCard(error: HistoryUiError, onClear: () -> Unit) { Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), shape = RoundedCornerShape(24.dp)) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Text(if (error == HistoryUiError.KEY_UNAVAILABLE) "无法解密本地记录" else "读取本地记录失败", style = MaterialTheme.typography.titleMedium); Text("密钥可能已失效。为保护隐私，不会显示或导出密文。"); Button(onClick = onClear, modifier = Modifier.heightIn(min = 48.dp)) { Text("清除本地记录") } } } }
+@Composable private fun EmptyCard(title: String, body: String) { Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest, modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(title, style = MaterialTheme.typography.titleLarge); Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
 @Composable private fun ConfirmDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) { AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = { Text(body) }, confirmButton = { Button(onClick = onConfirm) { Text(confirm) } }, dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }) }
 private fun formatBytes(bytes: Long): String = if (bytes < 1024) "$bytes B" else if (bytes < 1024 * 1024) "${bytes / 1024} KiB" else "${bytes / (1024 * 1024)} MiB"
 
-@Composable
-private fun ScreenList(title: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) { Scaffold(topBar = { TopAppBar(title = { Text(title) }) }) { inner -> LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, top = inner.calculateTopPadding() + 8.dp, end = 16.dp, bottom = inner.calculateBottomPadding() + 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp), content = content) } }
-
 @Preview(name = "History Phone", widthDp = 412, heightDp = 892, showBackground = true)
-@Preview(name = "History Tablet", widthDp = 840, heightDp = 900, showBackground = true)
 @Composable private fun HistoryPreview() { WeChatNotifyEvoTheme(dynamicColor = false) { HistoryScreen(HistoryUiState(settings = HistorySettingsSnapshot(enabled = true), stats = HistoryStats(12, 2048), conversations = listOf(ConversationHistorySummary("demo", "家人群", 1_700_000_000_000, 12, false)), loading = false), {}, {}, {}, {}) } }
 @Preview(name = "Home Preview", widthDp = 412, heightDp = 892, showBackground = true)
-@Composable private fun HomePreview() { WeChatNotifyEvoTheme(dynamicColor = false) { HomeScreen(HistoryUiState(settings = HistorySettingsSnapshot(enabled = true), stats = HistoryStats(12, 2048), todayConversations = listOf(ConversationHistorySummary("demo", "产品研发群", 1_700_000_000_000, 8, false)), loading = false), {}, {}, {}, {}, {}) } }
+@Composable private fun HomePreview() { WeChatNotifyEvoTheme(dynamicColor = false) { HomeScreen(HistoryUiState(settings = HistorySettingsSnapshot(enabled = true), stats = HistoryStats(235, 2048), todayConversations = listOf(ConversationHistorySummary("demo", "产品研发群", 1_700_000_000_000, 18, false), ConversationHistorySummary("demo2", "家人群", 1_700_000_000_000, 5, false)), loading = false), {}, {}, {}, {}, {}, {}) } }

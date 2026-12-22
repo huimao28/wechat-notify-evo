@@ -11,6 +11,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,12 +26,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.requiredHeightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -46,20 +52,23 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -84,9 +93,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -229,32 +241,49 @@ fun AiSummaryScreen(
         }
     }
 
+    // Use WindowInsets.statusBars (NOT safeDrawing) so IME padding is applied strictly ONCE below,
+    // preventing double-IME squashing when the soft keyboard opens.
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentWindowInsets = WindowInsets.statusBars,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 ),
                 title = {
                     Text(
-                        "AI 助手",
-                        fontWeight = FontWeight.SemiBold,
+                        text = "AI 助手",
+                        fontWeight = FontWeight.Bold,
                     )
                 },
                 actions = {
-                    TextButton(
+                    Surface(
                         onClick = {
                             actions.preview()
                             showRawPreview = true
                         },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        modifier = Modifier.padding(end = if (state.chatTurns.isNotEmpty() || state.sending) 6.dp else 12.dp),
                     ) {
-                        Text("原文")
+                        Text(
+                            text = "原文",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
                     }
                     if (state.chatTurns.isNotEmpty() || state.sending) {
-                        IconButton(onClick = actions.newChat) {
-                            Icon(Icons.Default.Add, contentDescription = "新对话")
+                        FilledTonalIconButton(
+                            onClick = actions.newChat,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            modifier = Modifier.padding(end = 8.dp),
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "新对话", modifier = Modifier.size(20.dp))
                         }
                     }
                 },
@@ -265,14 +294,14 @@ fun AiSummaryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .imePadding(),
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
         ) {
-            // Compact transparent scope + model selector bar
+            // Expressive tonal selector pills (explicit min height so they never clip)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -281,11 +310,20 @@ fun AiSummaryScreen(
                     state.selectedConversationCount == 0 -> "${state.range.label} · 未选会话"
                     else -> "${state.range.label} · ${state.selectedConversationCount} 会话 (${state.selectedMessageCount} 条)"
                 }
-                AssistChip(
+                ExpressiveSelectorPill(
+                    label = scopeLabel,
+                    leadingIcon = Icons.Default.Tune,
+                    containerColor = if (state.historyEnabled) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer
+                    },
+                    contentColor = if (state.historyEnabled) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    },
                     onClick = { showScopeSheet = true },
-                    label = { Text(scopeLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    trailingIcon = { Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp)) },
                 )
 
                 val modelLabel = if (state.config.configured) {
@@ -293,11 +331,20 @@ fun AiSummaryScreen(
                 } else {
                     "配置 AI 模型"
                 }
-                AssistChip(
+                ExpressiveSelectorPill(
+                    label = modelLabel,
+                    leadingIcon = Icons.Default.AutoAwesome,
+                    containerColor = if (state.config.configured) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer
+                    },
+                    contentColor = if (state.config.configured) {
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    },
                     onClick = { showModelSheet = true },
-                    label = { Text(modelLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    trailingIcon = { Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp)) },
                 )
             }
 
@@ -328,6 +375,7 @@ fun AiSummaryScreen(
                     items(state.chatTurns, key = { it.id }) { turn ->
                         ChatTurnBubble(
                             turn = turn,
+                            modelName = state.config.model,
                             onCopy = {
                                 context.getSystemService(ClipboardManager::class.java)
                                     ?.setPrimaryClip(ClipData.newPlainText("AI 回复", turn.text))
@@ -339,22 +387,107 @@ fun AiSummaryScreen(
                     }
                     if (state.sending) {
                         item(key = "streaming") {
-                            StreamingAssistantBubble(text = state.streamingText)
+                            StreamingAssistantBubble(
+                                text = state.streamingText,
+                                modelName = state.config.model,
+                            )
                         }
                     }
                 }
             }
 
-            // Classing-inspired floating pill input bar
+            // Floating M3 Expressive pill input bar
             FloatingChatInputBar(
                 value = input,
                 onValueChange = { input = it },
-                placeholder = if (state.chatTurns.isEmpty()) "问问${state.range.label}的消息…" else "继续追问…",
+                placeholder = if (state.chatTurns.isEmpty()) "问问${state.range.label}的微信消息…" else "继续追问…",
                 sending = state.sending,
                 canSend = input.isNotBlank(),
                 focusRequester = focusRequester,
                 onSend = ::submitCurrent,
                 onStop = actions.stop,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpressiveSelectorPill(
+    label: String,
+    leadingIcon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = containerColor,
+        modifier = Modifier.heightIn(min = 42.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = contentColor.copy(alpha = 0.85f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ExpressiveFilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = bg,
+        border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        modifier = Modifier.heightIn(min = 40.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = fg,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = fg,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -368,51 +501,59 @@ private fun EmptyChatStage(
     onEnableHistory: () -> Unit,
     onOpenProviders: () -> Unit,
 ) {
+    val promptIcons = listOf(
+        Icons.Default.Person,
+        Icons.Default.AutoAwesome,
+        Icons.Default.CheckCircle,
+        Icons.Default.Notifications,
+    )
     Column(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 20.dp),
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Spacer(Modifier.height(8.dp))
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.size(48.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Default.AutoAwesome,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(24.dp),
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "想了解哪些微信消息？",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = if (state.config.configured) {
+                        "按所选范围直发至 ${state.config.providerName} · 对话仅存内存"
+                    } else {
+                        "自备 OpenAI-compatible 模型 · 对话不落盘"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = "你想了解哪些微信消息？",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = if (state.config.configured) {
-                    "提问将直接按上方所选范围发送至 ${state.config.providerName}（${state.config.endpointHost}），对话仅保存在内存。"
-                } else {
-                    "使用你自己的 OpenAI-compatible 模型进行问答与总结，对话不落盘。"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
 
         if (!state.config.configured) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                shadowElevation = 2.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -425,16 +566,15 @@ private fun EmptyChatStage(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Button(onClick = onOpenProviders) {
+                    Button(onClick = onOpenProviders, shape = CircleShape) {
                         Text("前往配置模型")
                     }
                 }
             }
         } else if (!state.historyEnabled) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                shadowElevation = 2.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -447,7 +587,7 @@ private fun EmptyChatStage(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    FilledTonalButton(onClick = onEnableHistory) {
+                    FilledTonalButton(onClick = onEnableHistory, shape = CircleShape) {
                         Text("立即开启本地记录")
                     }
                 }
@@ -456,29 +596,37 @@ private fun EmptyChatStage(
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                text = "试试这样问",
+                text = "快捷提问",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
-            AiChatPromptPolicy.QUICK_PROMPTS.forEach { prompt ->
+            AiChatPromptPolicy.QUICK_PROMPTS.forEachIndexed { index, prompt ->
                 Surface(
                     onClick = { onQuickPrompt(prompt) },
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    tonalElevation = 1.dp,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = promptIcons[index % promptIcons.size],
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                         Text(
                             text = prompt,
                             style = MaterialTheme.typography.bodyLarge,
@@ -494,6 +642,7 @@ private fun EmptyChatStage(
 @Composable
 private fun ChatTurnBubble(
     turn: AiChatTurn,
+    modelName: String,
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onRetry: () -> Unit,
@@ -504,7 +653,7 @@ private fun ChatTurnBubble(
             horizontalArrangement = Arrangement.End,
         ) {
             Surface(
-                shape = RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp),
+                shape = RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.widthIn(max = 310.dp),
             ) {
@@ -524,12 +673,32 @@ private fun ChatTurnBubble(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Surface(
-                shape = RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp),
+                shape = RoundedCornerShape(24.dp, 24.dp, 24.dp, 6.dp),
                 color = if (turn.isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
-                tonalElevation = 1.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (!turn.isError && modelName.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = modelName,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
                     if (turn.isError) {
                         Text(
                             text = turn.text,
@@ -547,31 +716,44 @@ private fun ChatTurnBubble(
                 }
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 4.dp),
             ) {
                 if (turn.isError) {
-                    TextButton(onClick = onRetry) {
+                    FilledTonalButton(onClick = onRetry, shape = CircleShape) {
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text("重试")
                     }
                 } else {
-                    IconButton(onClick = onCopy, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            Icons.Default.ContentCopy,
-                            contentDescription = "复制回复",
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Surface(
+                        onClick = onCopy,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("复制", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    IconButton(onClick = onShare, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            Icons.Default.Share,
-                            contentDescription = "分享回复",
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Surface(
+                        onClick = onShare,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("分享", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -580,25 +762,42 @@ private fun ChatTurnBubble(
 }
 
 @Composable
-private fun StreamingAssistantBubble(text: String) {
+private fun StreamingAssistantBubble(text: String, modelName: String) {
     Surface(
-        shape = RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp),
+        shape = RoundedCornerShape(24.dp, 24.dp, 24.dp, 6.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        tonalElevation = 1.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (modelName.isNotBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = modelName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             if (text.isBlank()) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.5.dp)
                     Text(
-                        text = "正在阅读消息并思考…",
+                        text = "正在阅读消息并整理回答…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -627,25 +826,33 @@ private fun FloatingChatInputBar(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         shape = RoundedCornerShape(30.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        shadowElevation = 6.dp,
-        tonalElevation = 2.dp,
+        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                imageVector = Icons.Default.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-            )
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(34.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -727,10 +934,10 @@ private fun ScopeSheetContent(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AiRange.entries.forEach { range ->
-                FilterChip(
+                ExpressiveFilterPill(
+                    label = range.label,
                     selected = state.range == range,
                     onClick = { onRange(range) },
-                    label = { Text(range.label) },
                 )
             }
         }
@@ -841,6 +1048,7 @@ private fun ModelSheetContent(
         }
         OutlinedButton(
             onClick = onManageProviders,
+            shape = CircleShape,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
             Text("管理 Provider 与 API Key")
@@ -854,6 +1062,7 @@ internal fun MarkdownText(markdown: String, modifier: Modifier = Modifier) {
     val lines = remember(markdown) { markdown.replace("\r\n", "\n").split('\n') }
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHigh
     val quoteColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val primary = MaterialTheme.colorScheme.primary
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         lines.forEach { rawLine ->
             val trimmed = rawLine.trim()
@@ -877,19 +1086,31 @@ internal fun MarkdownText(markdown: String, modifier: Modifier = Modifier) {
                 trimmed.startsWith("- ") || trimmed.startsWith("* ") -> Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("•", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                    Text("•", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = primary)
                     Text(
                         text = parseInlineMarkdown(trimmed.drop(2), codeBg),
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.weight(1f),
                     )
                 }
-                trimmed.startsWith("> ") -> Text(
-                    text = parseInlineMarkdown(trimmed.removePrefix("> "), codeBg),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = quoteColor,
-                    modifier = Modifier.padding(start = 10.dp),
-                )
+                trimmed.startsWith("> ") -> Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(20.dp)
+                            .clip(CircleShape)
+                            .background(primary.copy(alpha = 0.5f)),
+                    )
+                    Text(
+                        text = parseInlineMarkdown(trimmed.removePrefix("> "), codeBg),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = quoteColor,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 else -> Text(
                     text = parseInlineMarkdown(rawLine, codeBg),
                     style = MaterialTheme.typography.bodyLarge,
@@ -901,7 +1122,7 @@ internal fun MarkdownText(markdown: String, modifier: Modifier = Modifier) {
 
 private fun parseInlineMarkdown(
     text: String,
-    codeBackground: androidx.compose.ui.graphics.Color,
+    codeBackground: Color,
 ): AnnotatedString = buildAnnotatedString {
     var i = 0
     while (i < text.length) {
