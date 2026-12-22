@@ -215,7 +215,7 @@ object NotificationFactory {
         ) {
             builder.setBubbleMetadata(
                 Notification.BubbleMetadata.Builder(ConversationShortcuts.shortcutId(conv))
-                    .setDesiredHeight(640)
+                    .setDesiredHeight(Int.MAX_VALUE)
                     .build()
             )
         }

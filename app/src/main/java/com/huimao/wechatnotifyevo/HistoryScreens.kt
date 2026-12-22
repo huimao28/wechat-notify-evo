@@ -34,11 +34,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -820,16 +825,70 @@ fun HistoryPrivacySettingsCard(
     } else {
         "${state.stats.count} / ${state.settings.maxRows} 条 · ${formatBytes(state.stats.encryptedBytes)} 加密内容"
     }
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsMasterSwitchCard(
+            title = "记录新消息",
+            description = "只记录成功生成的进化通知；排除会话不会写入",
+            checked = state.settings.enabled,
+            onCheckedChange = onEnabled,
+        )
+
         Column {
-            ListItem(headlineContent = { Text("记录新消息") }, supportingContent = { Text("只记录成功生成的进化通知；排除会话不会写入") }, trailingContent = { Switch(state.settings.enabled, null) }, modifier = Modifier.clickable { onEnabled(!state.settings.enabled) })
-            HorizontalDivider()
-            ListItem(headlineContent = { Text("保留期") }, supportingContent = { Text(RetentionSelection.label(state.settings.retention)) }, modifier = Modifier.clickable { retentionDialog = true }.heightIn(min = 56.dp))
-            ListItem(headlineContent = { Text("保留条数上限") }, supportingContent = { Text(MaxRowsSelection.label(state.settings.maxRows)) }, modifier = Modifier.clickable { maxRowsDialog = true }.heightIn(min = 56.dp))
-            ListItem(headlineContent = { Text("用量") }, supportingContent = { Text(usageText) })
-            ListItem(headlineContent = { Text("排除会话") }, supportingContent = { Text("已排除 ${state.settings.excludedStableConversationIds.size} 个；从已记录会话选择") }, modifier = Modifier.clickable { exclusionDialog = true }.heightIn(min = 56.dp))
-            TextButton(onClick = { clearDialog = true }, enabled = state.stats.count > 0, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("清空本地记录") }
+            SettingsGroupHeader("存储与过滤")
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsActionTile(
+                    title = "保留期",
+                    summary = RetentionSelection.label(state.settings.retention),
+                    leadingIcon = Icons.Default.Schedule,
+                    shape = settingsGroupItemShape(0, 4),
+                    onClick = { retentionDialog = true },
+                )
+                SettingsActionTile(
+                    title = "保留条数上限",
+                    summary = MaxRowsSelection.label(state.settings.maxRows),
+                    leadingIcon = Icons.Default.Storage,
+                    shape = settingsGroupItemShape(1, 4),
+                    onClick = { maxRowsDialog = true },
+                )
+                SettingsActionTile(
+                    title = "用量",
+                    summary = usageText,
+                    leadingIcon = Icons.Default.DataUsage,
+                    shape = settingsGroupItemShape(2, 4),
+                    showChevron = false,
+                )
+                SettingsActionTile(
+                    title = "排除会话",
+                    summary = "已排除 ${state.settings.excludedStableConversationIds.size} 个；从已记录会话选择",
+                    leadingIcon = Icons.Default.Block,
+                    shape = settingsGroupItemShape(3, 4),
+                    onClick = { exclusionDialog = true },
+                )
+            }
         }
+
+        FilledTonalButton(
+            onClick = { clearDialog = true },
+            enabled = state.stats.count > 0,
+            shape = CircleShape,
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Delete,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.size(8.dp))
+            Text("清空本地记录", fontWeight = FontWeight.SemiBold)
+        }
+
+        SettingsFootnote("所有记录仅使用本机 Keystore 加密保存在设备本地，卸载或清空后不可恢复。")
     }
 }
 

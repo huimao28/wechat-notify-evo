@@ -15,42 +15,50 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AppSettingsAlt
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -58,20 +66,21 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,17 +91,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 
@@ -165,7 +174,10 @@ private fun SettingsHomeContent(
     onOpenAbout: () -> Unit,
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    val pageBg = settingsPageBackground()
+    val cardBg = settingsCardContainer()
     Scaffold(
+        containerColor = pageBg,
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { innerPadding ->
         LazyVerticalGrid(
@@ -173,20 +185,20 @@ private fun SettingsHomeContent(
             modifier = Modifier.fillMaxSize().consumeWindowInsets(innerPadding),
             contentPadding = PaddingValues(
                 start = 16.dp,
-                top = innerPadding.calculateTopPadding() + 20.dp,
+                top = innerPadding.calculateTopPadding() + 18.dp,
                 end = 16.dp,
                 bottom = innerPadding.calculateBottomPadding() + 32.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(
                         "设置",
                         style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 8.dp),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 6.dp),
                     )
                     OutlinedTextField(
                         value = searchQuery,
@@ -194,41 +206,140 @@ private fun SettingsHomeContent(
                         modifier = Modifier.fillMaxWidth(),
                         placeholder = { Text("搜索设置") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "清除搜索")
+                                }
+                            }
+                        },
                         singleLine = true,
-                        shape = RoundedCornerShape(32.dp),
+                        shape = CircleShape,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = cardBg,
+                            unfocusedContainerColor = cardBg,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                        ),
                     )
                     if (searchQuery.isBlank()) IntroCard()
                 }
             }
-            val entries = listOf(
+            val allEntries = listOf(
                 SettingsHomeEntry(
-                    SettingsCategory.PERMISSIONS,
-                    "权限状态",
-                    if (listenerGranted && (!showPostPermission || postGranted)) "通知权限均已就绪" else "有权限需要处理",
-                    Icons.Default.Security,
-                    "权限 通知使用权 发送通知",
+                    category = SettingsCategory.PERMISSIONS,
+                    title = "权限状态",
+                    summary = if (listenerGranted && (!showPostPermission || postGranted)) "通知权限均已就绪" else "有权限需要处理",
+                    icon = Icons.Default.Security,
+                    color = Color(0xFF1A73E8),
+                    keywords = "权限 通知使用权 发送通知",
                 ),
-                SettingsHomeEntry(SettingsCategory.CORE, "通知功能", "CallStyle、回复、Android Auto、群聊", Icons.Default.Notifications, "核心 CallStyle 回复 Android Auto 群聊"),
-                SettingsHomeEntry(SettingsCategory.PRIVACY, "隐私与本地记录", "本地加密记录与保留策略", Icons.Default.Security, "隐私 记录 本地 加密"),
-                SettingsHomeEntry(SettingsCategory.AI, "AI Provider", "模型、端点与 API Key", Icons.Default.AutoAwesome, "AI Provider 模型 API"),
-                SettingsHomeEntry(SettingsCategory.BACKGROUND, "后台可靠性", "保活、电池优化与应用详情", Icons.Default.BatterySaver, "后台 保活 电池"),
-                SettingsHomeEntry(SettingsCategory.BUBBLES, "气泡聊天", "气泡内直达微信会话", Icons.Default.ChatBubble, "气泡 聊天 直达"),
-                SettingsHomeEntry(SettingsCategory.APPEARANCE, "外观", "头像兼容与通知图标", Icons.Default.Palette, "外观 头像 图标"),
-                SettingsHomeEntry(SettingsCategory.DIAGNOSTICS, "诊断与学习", "诊断、会话学习与监听恢复", Icons.Default.BugReport, "诊断 学习 监听"),
+                SettingsHomeEntry(
+                    category = SettingsCategory.CORE,
+                    title = "通知功能",
+                    summary = "CallStyle、回复、Android Auto、群聊",
+                    icon = Icons.Default.Notifications,
+                    color = Color(0xFFD93025),
+                    keywords = "核心 CallStyle 回复 Android Auto 群聊",
+                ),
+                SettingsHomeEntry(
+                    category = SettingsCategory.PRIVACY,
+                    title = "隐私与本地记录",
+                    summary = "本地加密记录与保留策略",
+                    icon = Icons.Default.Security,
+                    color = Color(0xFF188038),
+                    keywords = "隐私 记录 本地 加密",
+                ),
+                SettingsHomeEntry(
+                    category = SettingsCategory.AI,
+                    title = "AI Provider",
+                    summary = "模型、端点与 API Key",
+                    icon = Icons.Default.AutoAwesome,
+                    color = Color(0xFF9334E6),
+                    keywords = "AI Provider 模型 API",
+                ),
+                SettingsHomeEntry(
+                    category = SettingsCategory.BACKGROUND,
+                    title = "后台可靠性",
+                    summary = "保活、电池优化与应用详情",
+                    icon = Icons.Default.BatterySaver,
+                    color = Color(0xFFE8710A),
+                    keywords = "后台 保活 电池",
+                ),
+                SettingsHomeEntry(
+                    category = SettingsCategory.BUBBLES,
+                    title = "气泡聊天",
+                    summary = "气泡内直达微信会话",
+                    icon = Icons.Default.ChatBubble,
+                    color = Color(0xFF007B83),
+                    keywords = "气泡 聊天 直达",
+                ),
+                SettingsHomeEntry(
+                    category = SettingsCategory.APPEARANCE,
+                    title = "外观",
+                    summary = "头像兼容与通知图标",
+                    icon = Icons.Default.Palette,
+                    color = Color(0xFFC2185B),
+                    keywords = "外观 头像 图标",
+                ),
+                SettingsHomeEntry(
+                    category = SettingsCategory.DIAGNOSTICS,
+                    title = "诊断与学习",
+                    summary = "诊断、会话学习与监听恢复",
+                    icon = Icons.Default.BugReport,
+                    color = Color(0xFF5F6368),
+                    keywords = "诊断 学习 监听",
+                ),
             )
-            val filtered = entries.filter { searchQuery.isBlank() || (it.title + it.summary + it.keywords).contains(searchQuery.trim(), true) }
-            filtered.forEachIndexed { index, entry ->
-                item {
+            val query = searchQuery.trim()
+            val filtered = allEntries.filter {
+                query.isEmpty() || (it.title + it.summary + it.keywords).contains(query, true)
+            }
+            val showAbout = query.isEmpty() || "关于 版本 许可 开源 致谢".contains(query, true)
+
+            if (filtered.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        filtered.forEachIndexed { index, entry ->
+                            SettingsCategoryRow(
+                                title = entry.title,
+                                summary = entry.summary,
+                                icon = entry.icon,
+                                color = entry.color,
+                                shape = settingsGroupItemShape(index, filtered.size),
+                                onClick = { onOpenCategory(entry.category) },
+                            )
+                        }
+                    }
+                }
+            }
+            if (showAbout) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     SettingsCategoryRow(
-                        entry = entry,
-                        colorIndex = index,
-                        onClick = { onOpenCategory(entry.category) },
+                        title = stringResource(R.string.about_title),
+                        summary = stringResource(R.string.settings_about_summary),
+                        icon = Icons.Default.Info,
+                        color = Color(0xFF3A6278),
+                        shape = settingsGroupItemShape(0, 1),
+                        onClick = onOpenAbout,
                     )
                 }
             }
-            if (searchQuery.isBlank() || "关于 版本 许可".contains(searchQuery.trim(), true)) item { AboutSection(onOpenAbout) }
-            if (filtered.isEmpty() && searchQuery.isNotBlank() && !"关于 版本 许可".contains(searchQuery.trim(), true)) item(span = { GridItemSpan(maxLineSpan) }) {
-                Text("未找到相关设置", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+            if (filtered.isEmpty() && !showAbout) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = cardBg,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            "未找到相关设置",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(24.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -405,11 +516,17 @@ fun SettingsCategoryScreen(
             .sortedByDescending { it.notificationPostTime }.map { it to it.snapshotToken }
     }
 
+    val pageBg = settingsPageBackground()
     Scaffold(
+        containerColor = pageBg,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
-                title = { Text(category.title) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = pageBg,
+                    scrolledContainerColor = pageBg,
+                ),
+                title = { Text(category.title, fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -431,14 +548,14 @@ fun SettingsCategoryScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             when (category) {
-                SettingsCategory.PERMISSIONS -> item { PermissionsSection(state, actions) }
-                SettingsCategory.CORE -> item { CoreSection(state, actions) }
-                SettingsCategory.PRIVACY -> item { privacyContent() }
-                SettingsCategory.AI -> item { aiContent() }
-                SettingsCategory.BACKGROUND -> item { KeepAliveSection(state, actions) }
-                SettingsCategory.BUBBLES -> item { DirectChatSection(state, actions) }
-                SettingsCategory.APPEARANCE -> item { AppearanceSection(state, actions) { showIconDialog = true } }
-                SettingsCategory.DIAGNOSTICS -> item { DiagnosticsSection(state, actions, onShowLearningChoices, onOpenDiagnostics) }
+                SettingsCategory.PERMISSIONS -> item(span = { GridItemSpan(maxLineSpan) }) { PermissionsSection(state, actions) }
+                SettingsCategory.CORE -> item(span = { GridItemSpan(maxLineSpan) }) { CoreSection(state, actions) }
+                SettingsCategory.PRIVACY -> item(span = { GridItemSpan(maxLineSpan) }) { privacyContent() }
+                SettingsCategory.AI -> item(span = { GridItemSpan(maxLineSpan) }) { aiContent() }
+                SettingsCategory.BACKGROUND -> item(span = { GridItemSpan(maxLineSpan) }) { KeepAliveSection(state, actions) }
+                SettingsCategory.BUBBLES -> item(span = { GridItemSpan(maxLineSpan) }) { DirectChatSection(state, actions) }
+                SettingsCategory.APPEARANCE -> item(span = { GridItemSpan(maxLineSpan) }) { AppearanceSection(state, actions) { showIconDialog = true } }
+                SettingsCategory.DIAGNOSTICS -> item(span = { GridItemSpan(maxLineSpan) }) { DiagnosticsSection(state, actions, onShowLearningChoices, onOpenDiagnostics) }
             }
         }
     }
@@ -481,58 +598,325 @@ private data class SettingsHomeEntry(
     val title: String,
     val summary: String,
     val icon: ImageVector,
+    val color: Color,
     val keywords: String,
 )
 
+/** Adaptive page canvas matching Android 16 Google Settings in both light and dark themes. */
 @Composable
-private fun SettingsCategoryRow(entry: SettingsHomeEntry, colorIndex: Int, onClick: () -> Unit) {
-    // Google Settings-style categorical colors stay distinguishable even when
-    // Material You derives a nearly monochrome palette from the wallpaper.
-    val colors = listOf(
-        Color(0xFF1A73E8), // Google blue
-        Color(0xFFD93025), // red
-        Color(0xFF188038), // green
-        Color(0xFF9334E6), // purple
-        Color(0xFFE8710A), // orange
-        Color(0xFF007B83), // teal
-        Color(0xFFC2185B), // pink
-        Color(0xFF5F6368), // neutral diagnostics
+internal fun settingsPageBackground(): Color =
+    if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainer
+
+/** Adaptive elevated card surface that clearly separates from [settingsPageBackground]. */
+@Composable
+internal fun settingsCardContainer(): Color =
+    if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLowest
+
+/** Android 16 Material 3 Expressive segmented group shape (24dp outer corners, 6dp inner corners). */
+internal fun settingsGroupItemShape(index: Int, count: Int): RoundedCornerShape = when {
+    count <= 1 -> RoundedCornerShape(24.dp)
+    index == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+    index == count - 1 -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+    else -> RoundedCornerShape(6.dp)
+}
+
+@Composable
+internal fun SettingsGroupHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
     )
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+}
+
+/** Google Settings-style prominent Main Switch Bar at the top of a feature settings page. */
+@Composable
+internal fun SettingsMasterSwitchCard(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val containerColor = if (checked) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else if (isSystemInDarkTheme()) {
+        MaterialTheme.colorScheme.surfaceContainerHighest
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val titleColor = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    val bodyColor = if (checked) {
+        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        onClick = { onCheckedChange(!checked) },
+        shape = RoundedCornerShape(28.dp),
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { role = Role.Switch },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = titleColor,
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = bodyColor,
+                )
+            }
+            Switch(checked = checked, onCheckedChange = null)
+        }
+    }
+}
+
+@Composable
+internal fun SettingsSwitchTile(
+    title: String,
+    description: String,
+    checked: Boolean,
+    shape: Shape,
+    onCheckedChange: (Boolean) -> Unit,
+    leadingIcon: ImageVector? = null,
+) {
+    Surface(
+        onClick = { onCheckedChange(!checked) },
+        shape = shape,
+        color = settingsCardContainer(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { role = Role.Switch },
     ) {
         ListItem(
-            headlineContent = { Text(entry.title, fontWeight = FontWeight.SemiBold) },
-            supportingContent = { Text(entry.summary) },
-            leadingContent = { SettingsIcon(entry.icon, colors[colorIndex % colors.size]) },
-            trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null) },
+            headlineContent = { Text(title, fontWeight = FontWeight.Medium) },
+            supportingContent = {
+                Text(
+                    description,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            leadingContent = leadingIcon?.let { icon ->
+                {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            trailingContent = { Switch(checked = checked, onCheckedChange = null) },
             colors = transparentListItemColors(),
-            modifier = Modifier.padding(vertical = 6.dp),
+            modifier = Modifier.padding(vertical = 4.dp),
         )
     }
 }
+
+@Composable
+internal fun SettingsActionTile(
+    title: String,
+    summary: String? = null,
+    shape: Shape,
+    leadingIcon: ImageVector? = null,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    trailing: (@Composable () -> Unit)? = null,
+    showChevron: Boolean = trailing == null,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
+) {
+    val content: @Composable () -> Unit = {
+        ListItem(
+            headlineContent = {
+                Text(
+                    text = title,
+                    fontWeight = FontWeight.Medium,
+                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                )
+            },
+            supportingContent = summary?.let { text ->
+                {
+                    Text(
+                        text = text,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.5f),
+                    )
+                }
+            },
+            leadingContent = leadingIcon?.let { icon ->
+                {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint.copy(alpha = if (enabled) 1f else 0.45f),
+                    )
+                }
+            },
+            trailingContent = when {
+                trailing != null -> trailing
+                showChevron && onClick != null -> {
+                    {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                else -> null
+            },
+            colors = transparentListItemColors(),
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+    }
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            enabled = enabled,
+            shape = shape,
+            color = settingsCardContainer(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { role = Role.Button },
+            content = content,
+        )
+    } else {
+        Surface(
+            shape = shape,
+            color = settingsCardContainer(),
+            modifier = Modifier.fillMaxWidth(),
+            content = content,
+        )
+    }
+}
+
+@Composable
+internal fun SettingsRadioTile(
+    title: String,
+    description: String,
+    selected: Boolean,
+    shape: Shape,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = settingsCardContainer(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { role = Role.RadioButton },
+    ) {
+        ListItem(
+            headlineContent = { Text(title, fontWeight = FontWeight.Medium) },
+            supportingContent = { Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+            leadingContent = { RadioButton(selected = selected, onClick = null) },
+            colors = transparentListItemColors(),
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+internal fun SettingsFootnote(text: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            imageVector = Icons.Default.Info,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(16.dp),
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SettingsCategoryRow(
+    title: String,
+    summary: String,
+    icon: ImageVector,
+    color: Color,
+    shape: Shape,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = settingsCardContainer(),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        ListItem(
+            headlineContent = { Text(title, fontWeight = FontWeight.SemiBold) },
+            supportingContent = {
+                Text(
+                    summary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            leadingContent = { SettingsIcon(icon, color) },
+            trailingContent = {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            colors = transparentListItemColors(),
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+    }
+}
+
 @Composable
 private fun IntroCard() {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-        shape = MaterialTheme.shapes.extraLarge,
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(28.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            Modifier.padding(20.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            Modifier.padding(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SettingsIcon(Icons.Default.AutoAwesome, Color(0xFF9334E6))
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("微信通知进化", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text("让微信通知更现代、更原生", style = MaterialTheme.typography.bodyLarge)
+            SettingsIcon(Icons.Default.AutoAwesome, MaterialTheme.colorScheme.primary)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    "微信通知进化",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
                 Text(
                     "MessagingStyle、CallStyle、Android Auto 与气泡会话均在本地处理。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
                 )
             }
         }
@@ -541,104 +925,136 @@ private fun IntroCard() {
 
 @Composable
 private fun PermissionsSection(state: SettingsUiState, actions: SettingsActions) {
-    SectionCard("") {
-        PermissionItem("通知使用权", state.listenerGranted, "允许读取并改写微信通知", actions.openListenerSettings)
+    val count = if (state.showPostPermission) 2 else 1
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        PermissionItem(
+            label = "通知使用权",
+            granted = state.listenerGranted,
+            description = "允许读取并改写微信通知",
+            shape = settingsGroupItemShape(0, count),
+            onAction = actions.openListenerSettings,
+        )
         if (state.showPostPermission) {
-            HorizontalDivider()
-            PermissionItem("发送通知", state.postGranted, "允许显示进化版通知", actions.requestPostPermission)
+            PermissionItem(
+                label = "发送通知",
+                granted = state.postGranted,
+                description = "允许显示进化版通知",
+                shape = settingsGroupItemShape(1, count),
+                onAction = actions.requestPostPermission,
+            )
         }
     }
 }
 
 @Composable
 private fun CoreSection(state: SettingsUiState, actions: SettingsActions) {
-    SectionCard("") {
-        SwitchItem("总开关", "关闭后不再进化新通知，并清除已有进化版通知", state.enabled, actions.setEnabled)
-        HorizontalDivider()
-        SwitchItem(
-            "通话 CallStyle",
-            "默认开启。为微信语音/视频通话显示系统 CallStyle；关闭后仅保留微信原生通话通知。",
-            state.callStyleEnabled,
-            actions.setCallStyleEnabled,
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsMasterSwitchCard(
+            title = "启用通知进化",
+            description = "关闭后不再进化新通知，并清除已有进化版通知",
+            checked = state.enabled,
+            onCheckedChange = actions.setEnabled,
         )
-        HorizontalDivider()
-        SwitchItem("直接回复", "依赖微信在原通知中提供回复入口；兼容模拟回复也受此开关控制", state.replyEnabled, actions.setReplyEnabled)
-        HorizontalDivider()
-        Text(
-            "Android Auto 兼容动作（模拟）",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
-        IconRadioItem(
-            "自动",
-            "连接 Android Auto / Automotive 时开启，断开时关闭（默认）",
-            state.androidAutoCompatMode == Prefs.ANDROID_AUTO_MODE_AUTO,
-        ) { actions.setAndroidAutoCompatMode(Prefs.ANDROID_AUTO_MODE_AUTO) }
-        IconRadioItem(
-            "开启",
-            "始终提供模拟回复与模拟已读，不随车机连接状态改变",
-            state.androidAutoCompatMode == Prefs.ANDROID_AUTO_MODE_ON,
-        ) { actions.setAndroidAutoCompatMode(Prefs.ANDROID_AUTO_MODE_ON) }
-        IconRadioItem(
-            "关闭",
-            "始终关闭模拟动作，只使用微信通知公开的真实操作",
-            state.androidAutoCompatMode == Prefs.ANDROID_AUTO_MODE_OFF,
-        ) { actions.setAndroidAutoCompatMode(Prefs.ANDROID_AUTO_MODE_OFF) }
-        HorizontalDivider()
-        SwitchItem("群聊进化", "关闭后群聊通知保持原样", state.groupEnabled, actions.setGroupEnabled)
-        Text(
-            "真实回复/已读入口始终优先且行为不变；兼容动作只补缺失项。它不能绕过 Android Auto 对侧载应用的“未知来源”或 Play 所有权信任过滤。",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-        )
+
+        Column {
+            SettingsGroupHeader("通知能力")
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsSwitchTile(
+                    title = "通话 CallStyle",
+                    description = "为微信语音/视频通话显示系统 CallStyle；关闭后保留微信原生通话通知",
+                    checked = state.callStyleEnabled,
+                    shape = settingsGroupItemShape(0, 3),
+                    onCheckedChange = actions.setCallStyleEnabled,
+                )
+                SettingsSwitchTile(
+                    title = "直接回复",
+                    description = "依赖微信在原通知中提供回复入口；兼容模拟回复也受此开关控制",
+                    checked = state.replyEnabled,
+                    shape = settingsGroupItemShape(1, 3),
+                    onCheckedChange = actions.setReplyEnabled,
+                )
+                SettingsSwitchTile(
+                    title = "群聊进化",
+                    description = "关闭后群聊通知保持原样",
+                    checked = state.groupEnabled,
+                    shape = settingsGroupItemShape(2, 3),
+                    onCheckedChange = actions.setGroupEnabled,
+                )
+            }
+        }
+
+        Column {
+            SettingsGroupHeader("Android Auto 兼容动作（模拟）")
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsRadioTile(
+                    title = "自动",
+                    description = "连接 Android Auto / Automotive 时开启，断开时关闭（默认）",
+                    selected = state.androidAutoCompatMode == Prefs.ANDROID_AUTO_MODE_AUTO,
+                    shape = settingsGroupItemShape(0, 3),
+                ) { actions.setAndroidAutoCompatMode(Prefs.ANDROID_AUTO_MODE_AUTO) }
+                SettingsRadioTile(
+                    title = "开启",
+                    description = "始终提供模拟回复与模拟已读，不随车机连接状态改变",
+                    selected = state.androidAutoCompatMode == Prefs.ANDROID_AUTO_MODE_ON,
+                    shape = settingsGroupItemShape(1, 3),
+                ) { actions.setAndroidAutoCompatMode(Prefs.ANDROID_AUTO_MODE_ON) }
+                SettingsRadioTile(
+                    title = "关闭",
+                    description = "始终关闭模拟动作，只使用微信通知公开的真实操作",
+                    selected = state.androidAutoCompatMode == Prefs.ANDROID_AUTO_MODE_OFF,
+                    shape = settingsGroupItemShape(2, 3),
+                ) { actions.setAndroidAutoCompatMode(Prefs.ANDROID_AUTO_MODE_OFF) }
+            }
+        }
+
+        SettingsFootnote("真实回复/已读入口始终优先且行为不变；兼容动作只补缺失项。它不能绕过 Android Auto 对侧载应用的“未知来源”或 Play 所有权信任过滤。")
     }
 }
 
 @Composable
 private fun KeepAliveSection(state: SettingsUiState, actions: SettingsActions) {
-    SectionCard("") {
-        SwitchItem(
-            "前台保活（可选）",
-            "默认关闭。开启会显示常驻低优先级通知，并启用系统调度健康检查与断线监听重绑定；只能提高存活率，不能保证不被系统终止。",
-            state.keepAliveEnabled,
-            actions.setKeepAliveEnabled,
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsMasterSwitchCard(
+            title = "前台保活（可选）",
+            description = "开启后会显示常驻低优先级通知，并启用健康检查与断线监听重绑定；仅提高存活率，不能保证不被系统终止",
+            checked = state.keepAliveEnabled,
+            onCheckedChange = actions.setKeepAliveEnabled,
         )
-        Column(
-            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                "请在厂商系统设置中同时允许本应用自启动、后台运行，并将电池策略设为不优化。这里不会自动申请电池优化白名单。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedButton(
-                onClick = actions.openBatteryOptimization,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("打开电池优化设置") }
-            TextButton(onClick = actions.openAppDetails, modifier = Modifier.fillMaxWidth()) {
-                Text("打开应用详情")
+
+        Column {
+            SettingsGroupHeader("系统后台设置")
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsActionTile(
+                    title = "打开电池优化设置",
+                    summary = "将本应用设为不优化电池，减少后台被回收",
+                    leadingIcon = Icons.Default.BatterySaver,
+                    shape = settingsGroupItemShape(0, 2),
+                    onClick = actions.openBatteryOptimization,
+                )
+                SettingsActionTile(
+                    title = "打开应用详情",
+                    summary = "配置厂商自启动、后台运行与其他系统权限",
+                    leadingIcon = Icons.Default.AppSettingsAlt,
+                    shape = settingsGroupItemShape(1, 2),
+                    onClick = actions.openAppDetails,
+                )
             }
         }
+
+        SettingsFootnote("请在厂商系统设置中同时允许本应用自启动、后台运行，并将电池策略设为不优化。这里不会自动申请电池优化白名单。")
     }
 }
 
 @Composable
 private fun DirectChatSection(state: SettingsUiState, actions: SettingsActions) {
-    SectionCard("") {
-        SwitchItem(
-            "气泡内直达聊天",
-            "仅影响下一条新消息；遇到尚未学习的新会话时，自动学习仍可能短暂打开微信",
-            state.directChatEnabled,
-            actions.setDirectChatEnabled,
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsMasterSwitchCard(
+            title = "气泡内直达聊天",
+            description = "仅影响下一条新消息；遇到尚未学习的新会话时，自动学习仍可能短暂打开微信",
+            checked = state.directChatEnabled,
+            onCheckedChange = actions.setDirectChatEnabled,
         )
-        Text(
-            "是否显示气泡及能否嵌入聊天由 Android、系统桌面与微信版本共同决定。",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-        )
+        SettingsFootnote("是否显示气泡及能否嵌入聊天由 Android、系统桌面与微信版本共同决定。")
     }
 }
 
@@ -648,27 +1064,37 @@ private fun AppearanceSection(
     actions: SettingsActions,
     onShowIconDialog: () -> Unit,
 ) {
-    SectionCard("") {
-        SwitchItem(
-            "圆形头像兼容",
-            "默认开启。把微信方形头像中心裁剪成圆形透明位图，改善部分厂商的通知头像显示；关闭后使用微信原头像。",
-            state.circularAvatarEnabled,
-            actions.setCircularAvatarEnabled,
+    val iconLabel = when (state.iconChoice) {
+        Prefs.ICON_WECHAT -> "微信图标"
+        Prefs.ICON_CUSTOM -> "自定义"
+        else -> "默认"
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        SettingsSwitchTile(
+            title = "圆形头像兼容",
+            description = "把微信方形头像中心裁剪成圆形透明位图，改善部分厂商的通知头像显示；关闭后使用微信原头像",
+            checked = state.circularAvatarEnabled,
+            shape = settingsGroupItemShape(0, 2),
+            onCheckedChange = actions.setCircularAvatarEnabled,
         )
-        HorizontalDivider()
-        ListItem(
-            headlineContent = { Text("通知小图标") },
-            supportingContent = { Text("修改状态栏小图标；头像角标由系统绘制，无法保证同步改变") },
-            trailingContent = {
-                Button(onClick = onShowIconDialog) {
-                    Text(when (state.iconChoice) {
-                        Prefs.ICON_WECHAT -> "微信图标"
-                        Prefs.ICON_CUSTOM -> "自定义"
-                        else -> "默认"
-                    })
+        SettingsActionTile(
+            title = "通知小图标",
+            summary = "修改状态栏小图标；头像角标由系统绘制，无法保证同步改变",
+            shape = settingsGroupItemShape(1, 2),
+            trailing = {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Text(
+                        text = iconLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
             },
-            colors = transparentListItemColors(),
+            onClick = onShowIconDialog,
         )
     }
 }
@@ -680,96 +1106,83 @@ private fun DiagnosticsSection(
     onShowLearningChoices: () -> Unit,
     onOpenDiagnostics: () -> Unit,
 ) {
-    SectionCard("") {
-        Column(
-            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Surface(
+            onClick = onOpenDiagnostics,
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Button(onClick = onOpenDiagnostics, modifier = Modifier.fillMaxWidth()) {
-                Text("打开诊断中心")
-            }
-            Text("逐项自检、厂商后台/气泡引导、重新绑定与脱敏报告", style = MaterialTheme.typography.bodySmall)
-            HorizontalDivider()
-            FilledTonalButton(
-                onClick = onShowLearningChoices,
-                enabled = !state.learningBusy,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("手动学习会话（会打开微信）") }
-            Text(state.learningStatus, style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(
-                onClick = actions.refreshLearning,
-                enabled = !state.learningBusy,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("刷新当前通知 / shortcut（不打开微信）") }
-            TextButton(onClick = actions.forgetLearning, modifier = Modifier.fillMaxWidth()) {
-                Text("清除学习结果")
-            }
-            HorizontalDivider()
-            OutlinedButton(onClick = actions.rebindListener, modifier = Modifier.fillMaxWidth()) {
-                Text("重新绑定监听服务")
-            }
-            Text(
-                "Main_User 随系统 Shortcut 保存在本机，用于已明确启用的气泡直达；不写入日志或导出。本应用私有存储只持久保存随机盐和不可逆 HMAC 身份。覆盖更新后身份保持，卸载重装会重置。既有随机会话升级后可能需要最后设置一次优先级。",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                "仅隔离标准独立 Android 用户或工作资料；ColorOS 同用户分身无法可靠区分，请将主微信设为默认打开。已知限制：回复与标为已读取决于微信通知入口；群聊判定采用“发送者：内容”启发式；不做表情翻译。",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AboutSection(onOpenAbout: () -> Unit) {
-    SectionCard(stringResource(R.string.settings_other_title), icon = Icons.Default.Info, iconColor = MaterialTheme.colorScheme.secondary) {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.about_title)) },
-            supportingContent = { Text(stringResource(R.string.settings_about_summary)) },
-            modifier = Modifier
-                .clickable(onClick = onOpenAbout)
-                .semantics { role = Role.Button },
-            colors = transparentListItemColors(),
-        )
-    }
-}
-
-@Composable
-private fun SectionCard(
-    title: String,
-    subtitle: String? = null,
-    icon: ImageVector? = null,
-    iconColor: Color = MaterialTheme.colorScheme.primary,
-    warning: Boolean = false,
-    content: @Composable () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column {
-            if (title.isNotBlank()) {
-                Row(
-                    Modifier.padding(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            Row(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                SettingsIcon(Icons.Default.BugReport, MaterialTheme.colorScheme.primary)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    icon?.let { SettingsIcon(it, iconColor) }
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        subtitle?.let {
-                            Text(
-                                it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    Text(
+                        "打开诊断中心",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        "逐项自检、厂商后台/气泡引导、重新绑定与脱敏报告",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                    )
                 }
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
             }
-            content()
         }
+
+        Column {
+            SettingsGroupHeader("会话学习与监听恢复")
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsActionTile(
+                    title = "手动学习会话（会打开微信）",
+                    summary = state.learningStatus,
+                    leadingIcon = Icons.Default.School,
+                    shape = settingsGroupItemShape(0, 4),
+                    enabled = !state.learningBusy,
+                    onClick = onShowLearningChoices,
+                )
+                SettingsActionTile(
+                    title = "刷新当前通知 / shortcut",
+                    summary = "不打开微信，重新同步快捷方式状态",
+                    leadingIcon = Icons.Default.Refresh,
+                    shape = settingsGroupItemShape(1, 4),
+                    enabled = !state.learningBusy,
+                    onClick = actions.refreshLearning,
+                )
+                SettingsActionTile(
+                    title = "清除学习结果",
+                    summary = "忘记已学习的直达路由记录",
+                    leadingIcon = Icons.Default.DeleteSweep,
+                    iconTint = MaterialTheme.colorScheme.error,
+                    shape = settingsGroupItemShape(2, 4),
+                    onClick = actions.forgetLearning,
+                )
+                SettingsActionTile(
+                    title = "重新绑定监听服务",
+                    summary = "当通知不再触发进化时，请求系统重新连接监听服务",
+                    leadingIcon = Icons.Default.Sync,
+                    shape = settingsGroupItemShape(3, 4),
+                    onClick = actions.rebindListener,
+                )
+            }
+        }
+
+        SettingsFootnote(
+            "Main_User 随系统 Shortcut 保存在本机，用于已明确启用的气泡直达；不写入日志或导出。本应用私有存储只持久保存随机盐和不可逆 HMAC 身份。仅隔离标准独立 Android 用户或工作资料；ColorOS 同用户分身无法可靠区分，请将主微信设为默认打开。",
+        )
     }
 }
 
@@ -777,64 +1190,74 @@ private fun SectionCard(
 private fun SettingsIcon(icon: ImageVector, color: Color) {
     Box(
         Modifier
-            .size(48.dp)
+            .size(42.dp)
             .clip(CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.18f)),
+        Surface(
+            color = color.copy(alpha = 0.16f),
             shape = CircleShape,
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(26.dp))
+                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
             }
         }
     }
 }
 
 @Composable
-private fun PermissionItem(label: String, granted: Boolean, description: String, onAction: () -> Unit) {
-    ListItem(
-        headlineContent = { Text(label) },
-        supportingContent = {
-            Column {
-                Text(description)
-                Text(
-                    if (granted) "已授予" else "未授予",
-                    color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                )
-            }
-        },
-        leadingContent = {
-            SettingsIcon(
-                if (granted) Icons.Default.CheckCircle else Icons.Default.Warning,
-                if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-            )
-        },
-        trailingContent = {
-            if (!granted) FilledTonalButton(onClick = onAction) { Text("去设置") }
-        },
-        colors = transparentListItemColors(),
-    )
-}
-
-@Composable
-private fun SwitchItem(
+private fun PermissionItem(
     label: String,
+    granted: Boolean,
     description: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    shape: Shape,
+    onAction: () -> Unit,
 ) {
-    ListItem(
-        headlineContent = { Text(label) },
-        supportingContent = { Text(description) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
-        modifier = Modifier
-            .clickable { onCheckedChange(!checked) }
-            .semantics { role = Role.Switch },
-        colors = transparentListItemColors(),
-    )
+    Surface(
+        onClick = onAction,
+        shape = shape,
+        color = settingsCardContainer(),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        ListItem(
+            headlineContent = { Text(label, fontWeight = FontWeight.Medium) },
+            supportingContent = {
+                Text(
+                    description,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            leadingContent = {
+                SettingsIcon(
+                    if (granted) Icons.Default.CheckCircle else Icons.Default.Warning,
+                    if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                )
+            },
+            trailingContent = {
+                if (granted) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Text(
+                            text = "已授予",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                } else {
+                    FilledTonalButton(
+                        onClick = onAction,
+                        shape = CircleShape,
+                    ) { Text("去设置") }
+                }
+            },
+            colors = transparentListItemColors(),
+            modifier = Modifier.padding(vertical = 6.dp),
+        )
+    }
 }
 
 @Composable

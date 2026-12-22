@@ -17,6 +17,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import java.util.UUID
 
 object ProviderUiPolicy {
@@ -26,11 +31,74 @@ object ProviderUiPolicy {
 
 @Composable fun ProviderSettingsSummary(state: AiUiState, onManage: () -> Unit) {
     val provider = state.providers.firstOrNull { it.id == state.config.providerId }
-    Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
-        Text("AI Provider", style = MaterialTheme.typography.titleLarge)
-        Text(ProviderUiPolicy.summary(provider), style = MaterialTheme.typography.bodyMedium)
-        Button(onClick = onManage, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("管理 AI Provider") }
-    } }
+    val configured = provider != null && provider.hasApiKey && provider.endpointHost != null
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = settingsCardContainer(),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.size(42.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = provider?.displayName ?: "AI Provider",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = if (configured) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ) {
+                        Text(
+                            text = if (configured) "已就绪" else "待配置",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (configured) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = ProviderUiPolicy.summary(provider),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = onManage,
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text("管理 AI Provider")
+                }
+            }
+        }
+        SettingsFootnote("API Key 仅使用本机密钥库加密存储，请求直接发送至你配置的 HTTPS 端点。")
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

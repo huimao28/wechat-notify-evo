@@ -9,40 +9,47 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 
@@ -56,11 +63,19 @@ fun AboutScreen(onBack: (() -> Unit)? = null) {
         }.getOrNull().orEmpty()
     }
     val projectUrl = stringResource(R.string.about_project_url)
+    val licenseUrl = stringResource(R.string.about_license_url)
+    val pageBg = settingsPageBackground()
 
     Scaffold(
+        containerColor = pageBg,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.about_title)) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = pageBg,
+                    scrolledContainerColor = pageBg,
+                ),
+                title = { Text(stringResource(R.string.about_title), fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
                     if (onBack != null) IconButton(onClick = onBack) {
                         Icon(
@@ -73,7 +88,7 @@ fun AboutScreen(onBack: (() -> Unit)? = null) {
         },
     ) { innerPadding ->
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 360.dp),
+            columns = GridCells.Adaptive(minSize = 420.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .consumeWindowInsets(innerPadding),
@@ -81,101 +96,135 @@ fun AboutScreen(onBack: (() -> Unit)? = null) {
                 start = 16.dp,
                 top = innerPadding.calculateTopPadding() + 8.dp,
                 end = 16.dp,
-                bottom = innerPadding.calculateBottomPadding() + 24.dp,
+                bottom = innerPadding.calculateBottomPadding() + 32.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Card(
+                Surface(
+                    shape = RoundedCornerShape(32.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    ),
                 ) {
                     Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(
-                            stringResource(R.string.app_name),
-                            modifier = Modifier.semantics { heading() },
-                            style = MaterialTheme.typography.headlineSmall,
-                        )
-                        Text(
-                            stringResource(R.string.about_version, versionName),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(52.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(26.dp),
+                                    )
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    stringResource(R.string.app_name),
+                                    modifier = Modifier.semantics { heading() },
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
+                                ) {
+                                    Text(
+                                        stringResource(R.string.about_version, versionName),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             stringResource(R.string.about_description),
                             style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
                         )
                     }
                 }
             }
-            item {
-                AboutCard(stringResource(R.string.about_project_title)) {
-                    ListItem(
-                        headlineContent = { Text(projectUrl) },
-                        supportingContent = { Text(stringResource(R.string.about_project_summary)) },
-                        modifier = Modifier
-                            .clickable { context.openWebUrl(projectUrl) }
-                            .semantics { role = Role.Button },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    )
-                }
-            }
-            item {
-                AboutCard(stringResource(R.string.about_license_title)) {
-                    val licenseUrl = stringResource(R.string.about_license_url)
-                    Text(
-                        stringResource(R.string.about_license_summary),
-                        modifier = Modifier
-                            .clickable { context.openWebUrl(licenseUrl) }
-                            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-                            .semantics { role = Role.Button },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                AboutCard(stringResource(R.string.about_acknowledgements_title)) {
-                    Column(
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(stringResource(R.string.about_acknowledgement_nevolution))
-                        Text(stringResource(R.string.about_acknowledgement_qq))
-                        Text(stringResource(R.string.about_acknowledgement_community))
-                        Text(
-                            stringResource(R.string.about_acknowledgement_disclaimer),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
 
-@Composable
-private fun AboutCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column {
-            Text(
-                title,
-                modifier = Modifier
-                    .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp)
-                    .semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-            )
-            content()
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    SettingsGroupHeader("项目与开源")
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        SettingsActionTile(
+                            title = stringResource(R.string.about_project_title),
+                            summary = projectUrl,
+                            leadingIcon = Icons.Default.Code,
+                            shape = settingsGroupItemShape(0, 2),
+                            trailing = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            onClick = { context.openWebUrl(projectUrl) },
+                        )
+                        SettingsActionTile(
+                            title = stringResource(R.string.about_license_title),
+                            summary = stringResource(R.string.about_license_summary),
+                            leadingIcon = Icons.Default.Gavel,
+                            shape = settingsGroupItemShape(1, 2),
+                            trailing = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            onClick = { context.openWebUrl(licenseUrl) },
+                        )
+                    }
+                }
+            }
+
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsGroupHeader(stringResource(R.string.about_acknowledgements_title))
+                    val acks = listOf(
+                        stringResource(R.string.about_acknowledgement_nevolution),
+                        stringResource(R.string.about_acknowledgement_qq),
+                        stringResource(R.string.about_acknowledgement_community),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        acks.forEachIndexed { index, text ->
+                            Surface(
+                                shape = settingsGroupItemShape(index, acks.size),
+                                color = settingsCardContainer(),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = text,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                                )
+                            }
+                        }
+                    }
+                    SettingsFootnote(stringResource(R.string.about_acknowledgement_disclaimer))
+                }
+            }
         }
     }
 }
