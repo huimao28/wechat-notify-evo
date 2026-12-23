@@ -128,22 +128,30 @@ object DiagnosticsPlatform {
         current.size
     } catch (_: RuntimeException) { -1 }
 
-    fun report(context: Context): String = DiagnosticReportBuilder.build(snapshot(context), InMemoryDiagnostics.snapshot())
+    fun report(
+        context: Context,
+        autoConnection: AndroidAutoConnectionState = AndroidAutoConnectionStateStore.current(),
+    ): String = DiagnosticReportBuilder.build(snapshot(context, autoConnection), InMemoryDiagnostics.snapshot())
 
-    fun shareReport(context: Context): Result<Unit> = runCatching {
-        val dir = File(context.cacheDir, "diagnostics").apply { mkdirs() }
-        require(dir.canonicalPath.startsWith(context.cacheDir.canonicalPath + File.separator))
+    fun prepareReportShareIntent(context: Context, reportText: String): Result<Intent> = runCatching {
+        val app = context.applicationContext
+        val dir = File(app.cacheDir, "diagnostics").apply { mkdirs() }
+        require(dir.canonicalPath.startsWith(app.cacheDir.canonicalPath + File.separator))
         val file = File(dir, "wne-diagnostics.md")
         require(file.canonicalFile.parentFile == dir.canonicalFile)
-        file.writeText(report(context), Charsets.UTF_8)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.diagnostics", file)
+        file.writeText(reportText, Charsets.UTF_8)
+        val uri = FileProvider.getUriForFile(app, "${app.packageName}.diagnostics", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/markdown"
             putExtra(Intent.EXTRA_STREAM, uri)
-            clipData = android.content.ClipData.newUri(context.contentResolver, "脱敏诊断报告", uri)
+            clipData = android.content.ClipData.newUri(app.contentResolver, "脱敏诊断报告", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "分享脱敏诊断报告"))
+        Intent.createChooser(intent, "分享脱敏诊断报告")
+    }
+
+    fun shareReport(context: Context): Result<Unit> = prepareReportShareIntent(context, report(context)).mapCatching {
+        context.startActivity(it)
     }
 
     fun standardSettingsIntent(action: String, context: Context): Intent = Intent(action).apply {

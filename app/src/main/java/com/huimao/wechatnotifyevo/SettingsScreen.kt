@@ -275,11 +275,11 @@ private fun SettingsHomeContent(
                 ),
                 SettingsHomeEntry(
                     category = SettingsCategory.BUBBLES,
-                    title = "气泡聊天",
-                    summary = "气泡内直达微信会话",
+                    title = "气泡聊天与学习",
+                    summary = "气泡直达微信会话与手动学习",
                     icon = Icons.Default.ChatBubble,
                     color = Color(0xFF007B83),
-                    keywords = "气泡 聊天 直达",
+                    keywords = "气泡 聊天 直达 学习",
                 ),
                 SettingsHomeEntry(
                     category = SettingsCategory.APPEARANCE,
@@ -291,11 +291,11 @@ private fun SettingsHomeContent(
                 ),
                 SettingsHomeEntry(
                     category = SettingsCategory.DIAGNOSTICS,
-                    title = "诊断与学习",
-                    summary = "诊断、会话学习与监听恢复",
+                    title = "诊断与监听",
+                    summary = "状态自检、监听重绑与脱敏报告",
                     icon = Icons.Default.BugReport,
                     color = Color(0xFF5F6368),
-                    keywords = "诊断 学习 监听",
+                    keywords = "诊断 监听 报告",
                 ),
             )
             val query = searchQuery.trim()
@@ -593,9 +593,9 @@ fun SettingsCategoryScreen(
                 SettingsCategory.PRIVACY -> item(span = { GridItemSpan(maxLineSpan) }) { privacyContent() }
                 SettingsCategory.AI -> item(span = { GridItemSpan(maxLineSpan) }) { aiContent() }
                 SettingsCategory.BACKGROUND -> item(span = { GridItemSpan(maxLineSpan) }) { KeepAliveSection(state, actions) }
-                SettingsCategory.BUBBLES -> item(span = { GridItemSpan(maxLineSpan) }) { DirectChatSection(state, actions) }
+                SettingsCategory.BUBBLES -> item(span = { GridItemSpan(maxLineSpan) }) { DirectChatSection(state, actions, onShowLearningChoices) }
                 SettingsCategory.APPEARANCE -> item(span = { GridItemSpan(maxLineSpan) }) { AppearanceSection(state, actions) { showIconDialog = true } }
-                SettingsCategory.DIAGNOSTICS -> item(span = { GridItemSpan(maxLineSpan) }) { DiagnosticsSection(state, actions, onShowLearningChoices, onOpenDiagnostics) }
+                SettingsCategory.DIAGNOSTICS -> item(span = { GridItemSpan(maxLineSpan) }) { DiagnosticsSection(actions, onOpenDiagnostics) }
             }
         }
     }
@@ -1088,7 +1088,11 @@ private fun KeepAliveSection(state: SettingsUiState, actions: SettingsActions) {
 }
 
 @Composable
-private fun DirectChatSection(state: SettingsUiState, actions: SettingsActions) {
+private fun DirectChatSection(
+    state: SettingsUiState,
+    actions: SettingsActions,
+    onShowLearningChoices: () -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SettingsMasterSwitchCard(
             title = "气泡内直达聊天",
@@ -1096,7 +1100,40 @@ private fun DirectChatSection(state: SettingsUiState, actions: SettingsActions) 
             checked = state.directChatEnabled,
             onCheckedChange = actions.setDirectChatEnabled,
         )
-        SettingsFootnote("是否显示气泡及能否嵌入聊天由 Android、系统桌面与微信版本共同决定。")
+
+        Column {
+            SettingsGroupHeader("会话学习")
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsActionTile(
+                    title = "手动学习会话（会打开微信）",
+                    summary = state.learningStatus,
+                    leadingIcon = Icons.Default.School,
+                    shape = settingsGroupItemShape(0, 3),
+                    enabled = !state.learningBusy,
+                    onClick = onShowLearningChoices,
+                )
+                SettingsActionTile(
+                    title = "刷新当前通知 / shortcut",
+                    summary = "不打开微信，重新同步快捷方式状态",
+                    leadingIcon = Icons.Default.Refresh,
+                    shape = settingsGroupItemShape(1, 3),
+                    enabled = !state.learningBusy,
+                    onClick = actions.refreshLearning,
+                )
+                SettingsActionTile(
+                    title = "清除学习结果",
+                    summary = "忘记已学习的直达路由记录",
+                    leadingIcon = Icons.Default.DeleteSweep,
+                    iconTint = MaterialTheme.colorScheme.error,
+                    shape = settingsGroupItemShape(2, 3),
+                    onClick = actions.forgetLearning,
+                )
+            }
+        }
+
+        SettingsFootnote(
+            "Main_User 随系统 Shortcut 保存在本机，用于已明确启用的气泡直达；不写入日志或导出。本应用私有存储只持久保存随机盐和不可逆 HMAC 身份。是否显示气泡及能否嵌入聊天由 Android、系统桌面与微信版本共同决定；ColorOS 同用户分身无法可靠区分，请将主微信设为默认打开。",
+        )
     }
 }
 
@@ -1143,9 +1180,7 @@ private fun AppearanceSection(
 
 @Composable
 private fun DiagnosticsSection(
-    state: SettingsUiState,
     actions: SettingsActions,
-    onShowLearningChoices: () -> Unit,
     onOpenDiagnostics: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1186,44 +1221,18 @@ private fun DiagnosticsSection(
         }
 
         Column {
-            SettingsGroupHeader("会话学习与监听恢复")
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                SettingsActionTile(
-                    title = "手动学习会话（会打开微信）",
-                    summary = state.learningStatus,
-                    leadingIcon = Icons.Default.School,
-                    shape = settingsGroupItemShape(0, 4),
-                    enabled = !state.learningBusy,
-                    onClick = onShowLearningChoices,
-                )
-                SettingsActionTile(
-                    title = "刷新当前通知 / shortcut",
-                    summary = "不打开微信，重新同步快捷方式状态",
-                    leadingIcon = Icons.Default.Refresh,
-                    shape = settingsGroupItemShape(1, 4),
-                    enabled = !state.learningBusy,
-                    onClick = actions.refreshLearning,
-                )
-                SettingsActionTile(
-                    title = "清除学习结果",
-                    summary = "忘记已学习的直达路由记录",
-                    leadingIcon = Icons.Default.DeleteSweep,
-                    iconTint = MaterialTheme.colorScheme.error,
-                    shape = settingsGroupItemShape(2, 4),
-                    onClick = actions.forgetLearning,
-                )
-                SettingsActionTile(
-                    title = "重新绑定监听服务",
-                    summary = "当通知不再触发进化时，请求系统重新连接监听服务",
-                    leadingIcon = Icons.Default.Sync,
-                    shape = settingsGroupItemShape(3, 4),
-                    onClick = actions.rebindListener,
-                )
-            }
+            SettingsGroupHeader("监听恢复")
+            SettingsActionTile(
+                title = "重新绑定监听服务",
+                summary = "当通知不再触发进化时，请求系统重新连接监听服务",
+                leadingIcon = Icons.Default.Sync,
+                shape = settingsGroupItemShape(0, 1),
+                onClick = actions.rebindListener,
+            )
         }
 
         SettingsFootnote(
-            "Main_User 随系统 Shortcut 保存在本机，用于已明确启用的气泡直达；不写入日志或导出。本应用私有存储只持久保存随机盐和不可逆 HMAC 身份。仅隔离标准独立 Android 用户或工作资料；ColorOS 同用户分身无法可靠区分，请将主微信设为默认打开。",
+            "会话学习相关功能已归类至「气泡聊天与学习」。诊断报告不含聊天正文、联系人、Main_User 或凭据；最近事件仅保存在进程内存。",
         )
     }
 }

@@ -1,5 +1,3 @@
-@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-
 package com.huimao.wechatnotifyevo
 
 import android.os.Build
@@ -17,7 +15,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -84,9 +82,10 @@ private fun AppContent(
     var lastNavigationWasTabSwitch by remember { mutableStateOf(false) }
     var aiFocusSignal by remember { mutableStateOf(0) }
     val current = backStack.lastOrNull() ?: HomeRoute
-    val imeVisible = WindowInsets.isImeVisible
+    val density = LocalDensity.current
     val defaultSuiteType = NavigationSuiteScaffoldDefaults.navigationSuiteType(currentWindowAdaptiveInfo())
-    val topLevelLayoutType = if (!imeVisible) defaultSuiteType else NavigationSuiteType.None
+    val aiImeVisible = WindowInsets.ime.getBottom(density) > 0
+    val aiLayoutType = if (aiImeVisible) NavigationSuiteType.None else defaultSuiteType
 
     fun switchTab(tab: TopLevelTab) {
         lastNavigationWasPop = false
@@ -131,7 +130,7 @@ private fun AppContent(
             ) {
                 TopLevelTabShell(
                     selectedTab = TopLevelTab.HOME,
-                    layoutType = topLevelLayoutType,
+                    layoutType = defaultSuiteType,
                     onSelectTab = ::switchTab,
                 ) {
                     HomeScreen(
@@ -192,7 +191,7 @@ private fun AppContent(
             ) {
                 TopLevelTabShell(
                     selectedTab = TopLevelTab.AI,
-                    layoutType = topLevelLayoutType,
+                    layoutType = aiLayoutType,
                     onSelectTab = ::switchTab,
                 ) {
                     AiSummaryScreen(
@@ -224,7 +223,7 @@ private fun AppContent(
             ) {
                 TopLevelTabShell(
                     selectedTab = TopLevelTab.SETTINGS,
-                    layoutType = topLevelLayoutType,
+                    layoutType = defaultSuiteType,
                     onSelectTab = ::switchTab,
                 ) {
                     SettingsHomeRoute(
