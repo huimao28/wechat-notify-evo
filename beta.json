@@ -1,0 +1,20 @@
+{
+  "tag_name": "v1.2.2-beta.2",
+  "name": "微信通知进化 v1.2.2-beta.2",
+  "body": "# v1.2.2-beta.2\n\n这是 `v1.2.2-beta.2` 预发布版，将单活跃气泡策略从「降级为无气泡通知」改为「直接关闭已有微信气泡」，不再影响通知栏内未读通知的气泡能力。\n\n## 气泡体验优化\n\n- **移除降级逻辑，改为直接关闭已有气泡**：通过通知栏打开新气泡时，直接调用 `NotificationManager.cancel` 关闭本应用创建的其他已有气泡（保留会话 Shortcut 与渠道偏好），不再剥离 `BubbleMetadata` 或将通知降级。\n- **精细区分触发场景**：从悬浮气泡栈切换或跳板启动时仅关闭其他已打开过的气泡，避免误删通知栏里尚未点开的未读消息通知。\n",
+  "html_url": "https://github.com/huimao28/wechat-notify-evo/releases/tag/v1.2.2-beta.2",
+  "prerelease": true,
+  "created_at": "2026-12-25T07:50:19Z",
+  "assets": [
+    {
+      "browser_download_url": "https://github.com/huimao28/wechat-notify-evo/releases/download/v1.2.2-beta.2/app-release.apk",
+      "content_type": "application/vnd.android.package-archive",
+      "created_at": "2026-12-25T07:55:36Z",
+      "id": 939341629,
+      "name": "app-release.apk",
+      "size": 2315739,
+      "state": "uploaded",
+      "url": "https://api.github.com/repos/huimao28/wechat-notify-evo/releases/assets/939341629"
+    }
+  ]
+}
