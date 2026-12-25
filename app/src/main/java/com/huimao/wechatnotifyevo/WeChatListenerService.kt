@@ -3,8 +3,10 @@ package com.huimao.wechatnotifyevo
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -154,6 +156,14 @@ class WeChatListenerService : NotificationListenerService() {
         private const val CALL_REMOVAL_GRACE_MS = 1_500L
         private val listenerConnected = AtomicBoolean(false)
         @Volatile private var liveInstance: WeChatListenerService? = null
+        private val bubbleExclusivity = BubbleExclusivityTracker()
+        private val NON_CONVERSATION_NOTIFICATION_IDS: Set<Int> = buildSet {
+            add(NotificationFactory.SUMMARY_ID_UNIFIED)
+            UnifiedConversationFoldingPolicy.LEGACY_SUMMARY_IDS.forEach(::add)
+            add(OptionalKeepAliveService.NOTIFICATION_ID)
+            add(WeChatCallNotificationBridge.CALL_NOTIFICATION_ID)
+            add(WeChatCallNotificationBridge.DIAGNOSTIC_ID)
+        }
 
         fun isListenerConnected(): Boolean = listenerConnected.get()
 
@@ -161,6 +171,74 @@ class WeChatListenerService : NotificationListenerService() {
 
         private fun notificationManager(context: Context): NotificationManager? =
             context.getSystemService(NotificationManager::class.java)
+
+        /** Records a trampoline bubble launch and demotes all other active bubbles. */
+        fun onBubbleLaunched(context: Context, keepNid: Int): Int {
+            bubbleExclusivity.onBubbleLaunched(keepNid)
+            return dismissOtherBubbles(context, keepNid)
+        }
+
+        /**
+         * Demotes all active bubbles except [keepNid] back to regular shade notifications
+         * without removing conversation shortcuts or channels.
+         */
+        fun dismissOtherBubbles(context: Context, keepNid: Int): Int {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return 0
+            val nm = notificationManager(context) ?: return 0
+            val currentUserId = CurrentUserScope.id()
+            val active = runCatching { nm.activeNotifications?.toList().orEmpty() }
+                .getOrDefault(emptyList())
+            val targets = BubbleExclusivityPolicy.otherActiveBubbleIds(
+                active = active.map { sbn ->
+                    ActiveOwnNotification(
+                        id = sbn.id,
+                        isBubble = sbn.notification?.let { n ->
+                            (n.flags and Notification.FLAG_BUBBLE) != 0
+                        } == true,
+                    )
+                },
+                keepNid = keepNid,
+                ignoredIds = NON_CONVERSATION_NOTIFICATION_IDS,
+            )
+            var demotedCount = 0
+            for (targetId in targets) {
+                val conv = ConversationStore.get(targetId, currentUserId)?.takeIf {
+                    CurrentUserScope.accepts(it) && it.contentIntent != null
+                }
+                if (conv != null) {
+                    conv.bubbleDemoted = true
+                    nm.notify(
+                        conv.nid,
+                        NotificationFactory.buildConversationNotification(
+                            context = context,
+                            conv = conv,
+                            silent = true,
+                            includeBubble = false,
+                        ),
+                    )
+                } else {
+                    val orphan = active.firstOrNull { it.id == targetId }
+                    if (orphan != null) {
+                        val stripped = orphan.notification?.let { notification ->
+                            runCatching {
+                                Notification.Builder.recoverBuilder(context, notification)
+                                    ?.setBubbleMetadata(null)
+                                    ?.setOnlyAlertOnce(true)
+                                    ?.build()
+                            }.getOrNull()
+                        }
+                        if (stripped != null) {
+                            nm.notify(orphan.tag, targetId, stripped)
+                        } else {
+                            nm.cancel(orphan.tag, targetId)
+                        }
+                    }
+                }
+                bubbleExclusivity.onBubbleDemoted(targetId)
+                demotedCount++
+            }
+            return demotedCount
+        }
 
         /** (Re)post one conversation's evolved notification and refresh summaries. */
         fun repostConversation(context: Context, conv: Conversation, silent: Boolean) {
@@ -179,6 +257,7 @@ class WeChatListenerService : NotificationListenerService() {
             if (sourceUserId != CurrentUserScope.id()) return
             val nm = notificationManager(context) ?: return
             nm.cancel(nid)
+            bubbleExclusivity.onNotificationRemoved(nid)
             ConversationShortcuts.remove(context, nid, sourceUserId)
             refreshSummaries(context)
         }
@@ -213,6 +292,7 @@ class WeChatListenerService : NotificationListenerService() {
             for (conv in convs) {
                 nm.cancel(conv.nid)
             }
+            bubbleExclusivity.clear()
             ConversationShortcuts.removeAll(context, allConvs)
             nm.cancel(NotificationFactory.SUMMARY_ID_UNIFIED)
             UnifiedConversationFoldingPolicy.LEGACY_SUMMARY_IDS.forEach(nm::cancel)
@@ -295,6 +375,7 @@ class WeChatListenerService : NotificationListenerService() {
         ConversationShortcuts.removeAll(this, staleUsers)
         ConversationShortcuts.pruneOrphans(this)
         reconcileNotifications(this)
+        seedOwnBubbleStates()
         startAndroidAutoMonitoring()
         // An app update can reconnect the listener while a WeChat call notification
         // is already active; Android does not replay onNotificationPosted in that case.
@@ -303,6 +384,51 @@ class WeChatListenerService : NotificationListenerService() {
         // A listener connection is system-originated; all optional restoration
         // still goes through the coordinator and remains preference-gated.
         KeepAliveCoordinator.restoreIfEnabled(this)
+    }
+
+    private fun seedOwnBubbleStates() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val nm = notificationManager(this) ?: return
+        val active = runCatching { nm.activeNotifications?.toList().orEmpty() }
+            .getOrDefault(emptyList())
+        val snapshots = active
+            .filter { it.id !in NON_CONVERSATION_NOTIFICATION_IDS }
+            .mapNotNull { sbn ->
+                val n = sbn.notification ?: return@mapNotNull null
+                val isBubble = (n.flags and Notification.FLAG_BUBBLE) != 0
+                val meta = n.bubbleMetadata
+                val isOpened = isBubble && meta != null &&
+                    (meta.isNotificationSuppressed || meta.autoExpandBubble)
+                ActiveOwnBubbleSnapshot(
+                    id = sbn.id,
+                    isBubble = isBubble,
+                    isOpened = isOpened,
+                )
+            }
+        bubbleExclusivity.seedFromActive(snapshots)
+    }
+
+    private fun handleOwnNotificationPosted(sbn: StatusBarNotification) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        if (sourceUserForProcessing(sbn) == null) return
+        if (sbn.id in NON_CONVERSATION_NOTIFICATION_IDS) return
+        val n = sbn.notification ?: return
+        val isBubble = (n.flags and Notification.FLAG_BUBBLE) != 0
+        val meta = n.bubbleMetadata
+        val isOpened = isBubble && meta != null &&
+            (meta.isNotificationSuppressed || meta.autoExpandBubble)
+        if (bubbleExclusivity.onOwnNotificationPosted(
+                nid = sbn.id,
+                isBubble = isBubble,
+                isOpened = isOpened,
+                nowMillis = SystemClock.elapsedRealtime(),
+            )
+        ) {
+            val demoted = dismissOtherBubbles(this, keepNid = sbn.id)
+            if (demoted > 0) {
+                Log.i(TAG, "Demoted $demoted other active bubble(s) for keepNid=${sbn.id}")
+            }
+        }
     }
 
     private fun startAndroidAutoMonitoring() {
@@ -331,6 +457,7 @@ class WeChatListenerService : NotificationListenerService() {
         if (liveInstance === this) liveInstance = null
         // Missed updates make every captured snapshot untrustworthy.
         ownRemovals.clear()
+        bubbleExclusivity.clear()
         callSessionState = WeChatCallSessionState()
         ManualConversationLearning.cancelPending()
         cancelAll(this)
@@ -346,6 +473,10 @@ class WeChatListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (sbn.packageName == packageName) {
+            handleOwnNotificationPosted(sbn)
+            return
+        }
         if (sbn.packageName != WECHAT_PACKAGE) return
         InMemoryDiagnostics.record(sbn.userId, DiagnosticStage.RECEIVED)
         // Earliest gate: only a concrete foreign Android user remains untouched.
@@ -455,6 +586,7 @@ class WeChatListenerService : NotificationListenerService() {
         // Capture eligibility only on a real source notification. Settings-side
         // reposts must not retrofit bubbles onto notifications that predate opt-in.
         conv.directChatEligible = Prefs.isDirectChatEnabled(this)
+        conv.bubbleDemoted = false
         InMemoryDiagnostics.record(sourceUserId, DiagnosticStage.BUBBLE_ELIGIBILITY)
         conv.title = title
         val identityResolution = ConversationIdentityStore.resolve(
@@ -537,6 +669,7 @@ class WeChatListenerService : NotificationListenerService() {
         if (!conv.shortcutPushed) {
             InMemoryDiagnostics.record(sourceUserId, DiagnosticStage.SHORTCUT_FAILED)
         }
+        bubbleExclusivity.noteConversationPosted(conv.nid, SystemClock.elapsedRealtime())
         nm.notify(
             conv.nid,
             NotificationFactory.buildConversationNotification(this, conv, silent = false)
@@ -555,7 +688,14 @@ class WeChatListenerService : NotificationListenerService() {
         rankingMap: RankingMap?,
         reason: Int,
     ) {
-        if (sbn == null || sbn.packageName != WECHAT_PACKAGE) return
+        if (sbn == null) return
+        if (sbn.packageName == packageName) {
+            if (sourceUserForProcessing(sbn) != null) {
+                bubbleExclusivity.onNotificationRemoved(sbn.id)
+            }
+            return
+        }
+        if (sbn.packageName != WECHAT_PACKAGE) return
         val sourceUserId = sourceUserForProcessing(sbn) ?: return
         logCreatorUser(sourceUserId, sbn.notification)
         // Our own replacement cancellation must not remove the CallStyle mirror.

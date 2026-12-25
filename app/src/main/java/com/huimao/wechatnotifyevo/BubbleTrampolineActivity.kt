@@ -91,6 +91,11 @@ class BubbleTrampolineActivity : Activity() {
         }
         setContentView(tv)
         Log.i(TAG, "experiment=activity_context sdk=${Build.VERSION.SDK_INT} task=$taskId display=${windowManager.defaultDisplay.displayId} multiWindow=$isInMultiWindowMode")
+        val nid = intent.getIntExtra(EXTRA_NID, -1)
+        val sourceUserId = intent.getIntExtra(EXTRA_SOURCE_USER_ID, -1)
+        if (nid >= 0 && sourceUserId == CurrentUserScope.id()) {
+            WeChatListenerService.onBubbleLaunched(this, keepNid = nid)
+        }
         handler.postDelayed(fallback, FALLBACK_DELAY_MS)
     }
 

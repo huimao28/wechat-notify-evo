@@ -22,7 +22,7 @@ object WeChatCallNotificationBridge {
     private const val CHANNEL_NAME = "微信来电"
     private const val TAG = "WNE.CallStyle"
     const val CALL_NOTIFICATION_ID = 0x5ca11001
-    private const val DIAGNOSTIC_ID = 0x5ca11fff
+    internal const val DIAGNOSTIC_ID = 0x5ca11fff
 
     fun notificationId(@Suppress("UNUSED_PARAMETER") key: String): Int = CALL_NOTIFICATION_ID
 

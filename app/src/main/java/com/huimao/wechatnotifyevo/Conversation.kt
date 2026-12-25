@@ -73,6 +73,8 @@ class Conversation(val nid: Int, val sourceUserId: Int) {
     var learnedMainUser: String? = null
     /** True only after a real WeChat post observed while direct chat was enabled. */
     var directChatEligible: Boolean = false
+    /** True when this bubble was demoted to a regular shade notification because another bubble opened. */
+    var bubbleDemoted: Boolean = false
     var learningStatus: String = "尚未学习当前通知"
 
     fun isCurrentSnapshot(token: String, key: String?, pi: PendingIntent?): Boolean =
@@ -160,6 +162,7 @@ object ConversationStore {
 
     private fun Conversation.invalidate() {
         learnedMainUser = null
+        bubbleDemoted = false
         contentIntent = null
         snapshotToken = java.util.UUID.randomUUID().toString()
     }
