@@ -338,7 +338,7 @@ object NotificationFactory {
         }
     }
 
-    /** A single cross-type summary, present only for four or more active conversations. */
+    /** A single cross-type summary, present for two or more active conversations. */
     fun buildSummaryNotification(context: Context): Notification? {
         val policy = UnifiedConversationFoldingPolicy.fromConversations(
             ConversationStore.allForUser(CurrentUserScope.id())
