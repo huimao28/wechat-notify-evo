@@ -54,6 +54,7 @@ shortcut；同时取消当前进化通知而不重发，以避免厂商系统触
 - 为让系统直接启动微信，`Main_User` 必须作为 shortcut Intent extra 交给 Android，
   因而会由 Launcher/系统保存在本机，不能视为完全不落盘。
 - shortcut 会话 ID 由应用私有随机盐、包/用户范围与 `Main_User` 计算稳定的 HMAC 截断值，不能反推出原值；卸载重装会删除私有盐并重置本机会话身份。
+- **匿名使用统计（可在「设置 → 隐私与本地记录」中随时关闭）**：仅通过独立转发接口上报本地随机生成的 UUID（`client_id`）及白名单基础字段（`app_id`、`app_version`、`android_version`、`device_brand`、`feature`、`engagement_time_msec`、`session_id`），事件仅限 `app_open`、`notification_processed`（按 6 小时节流）、`feature_used`、`app_update`；绝不采集通知标题/正文、联系人、账号、设备硬件标识、IP 或 UA，关闭开关后完全不上报。
 
 ## 后台可靠性
 

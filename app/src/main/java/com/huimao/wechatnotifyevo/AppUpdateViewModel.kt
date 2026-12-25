@@ -81,6 +81,7 @@ class AppUpdateViewModel(application: Application) : AndroidViewModel(applicatio
                 endpoint = current.endpoint,
             )
             if (outcome is UpdateCheckOutcome.UpdateAvailable) {
+                AppTelemetry.trackAppUpdate(getApplication(), "update_available")
                 _state.update {
                     it.copy(
                         availableUpdate = outcome.info,
@@ -109,6 +110,7 @@ class AppUpdateViewModel(application: Application) : AndroidViewModel(applicatio
             _state.update { it.copy(checking = false) }
             when (outcome) {
                 is UpdateCheckOutcome.UpdateAvailable -> {
+                    AppTelemetry.trackAppUpdate(getApplication(), "update_available")
                     _state.update {
                         it.copy(
                             availableUpdate = outcome.info,
@@ -135,6 +137,7 @@ class AppUpdateViewModel(application: Application) : AndroidViewModel(applicatio
         }
         if (currentDownload is UpdateDownloadState.Downloading) return
         downloadJob?.cancel()
+        AppTelemetry.trackAppUpdate(getApplication(), "update_download")
         val updatesDir = File(getApplication<Application>().cacheDir, "updates")
         _state.update { it.copy(downloadState = UpdateDownloadState.Downloading(0L, info.sizeBytes)) }
         downloadJob = viewModelScope.launch {

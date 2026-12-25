@@ -684,6 +684,7 @@ class WeChatListenerService : NotificationListenerService() {
         // The recorder snapshots permitted fields and performs crypto/Room work off-thread;
         // failures are isolated and can never roll back or suppress the notification.
         HistoryRecorder.recordEvolved(this, conv)
+        AppTelemetry.trackNotificationProcessed(this)
         refreshSummaries(this)
         ManualConversationLearning.considerAutomatic(this, conv)
     }

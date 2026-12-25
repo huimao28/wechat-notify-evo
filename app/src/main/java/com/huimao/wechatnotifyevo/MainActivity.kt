@@ -78,6 +78,7 @@ private fun AppContent(
     val aiState by aiViewModel.state.collectAsStateWithLifecycle()
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
+        AppTelemetry.trackAppOpen(context)
         updateViewModel.checkOnStartupIfAllowed()
     }
     // One snapshot write per navigation event: NavDisplay can never observe an empty stack.
@@ -102,6 +103,11 @@ private fun AppContent(
         historyViewModel.closeConversation()
     }
     fun openDetail(route: AppRoute) {
+        when (route) {
+            HistoryRoute -> AppTelemetry.trackFeatureUsed(context, "history")
+            DiagnosticsRouteKey -> AppTelemetry.trackFeatureUsed(context, "diagnostics")
+            else -> Unit
+        }
         lastNavigationWasPop = false
         lastNavigationWasTabSwitch = false
         backStack = TopLevelNavigationPolicy.openDetail(backStack, route)
