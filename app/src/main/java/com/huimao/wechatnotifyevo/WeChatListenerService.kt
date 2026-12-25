@@ -172,72 +172,57 @@ class WeChatListenerService : NotificationListenerService() {
         private fun notificationManager(context: Context): NotificationManager? =
             context.getSystemService(NotificationManager::class.java)
 
-        /** Records a trampoline bubble launch and demotes all other active bubbles. */
+        /** Records a trampoline bubble launch and closes other already-opened bubbles. */
         fun onBubbleLaunched(context: Context, keepNid: Int): Int {
             bubbleExclusivity.onBubbleLaunched(keepNid)
-            return dismissOtherBubbles(context, keepNid)
+            return closeOtherBubbles(context, keepNid, onlyOpened = true)
         }
 
         /**
-         * Demotes all active bubbles except [keepNid] back to regular shade notifications
-         * without removing conversation shortcuts or channels.
+         * Closes other active bubbles created by this app via NotificationManager.cancel,
+         * without demoting notifications or removing conversation shortcuts/channels.
          */
-        fun dismissOtherBubbles(context: Context, keepNid: Int): Int {
+        fun closeOtherBubbles(context: Context, keepNid: Int, onlyOpened: Boolean): Int {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return 0
             val nm = notificationManager(context) ?: return 0
             val currentUserId = CurrentUserScope.id()
             val active = runCatching { nm.activeNotifications?.toList().orEmpty() }
                 .getOrDefault(emptyList())
-            val targets = BubbleExclusivityPolicy.otherActiveBubbleIds(
+            val previouslyOpened = if (onlyOpened) bubbleExclusivity.openedIdsSnapshot() else emptySet()
+            val targets = BubbleExclusivityPolicy.otherBubbleIdsToClose(
                 active = active.map { sbn ->
+                    val n = sbn.notification
+                    val isBubble = n != null && (n.flags and Notification.FLAG_BUBBLE) != 0
+                    val meta = n?.bubbleMetadata
+                    val isOpened = isBubble && meta != null &&
+                        (meta.isNotificationSuppressed || meta.autoExpandBubble)
                     ActiveOwnNotification(
                         id = sbn.id,
-                        isBubble = sbn.notification?.let { n ->
-                            (n.flags and Notification.FLAG_BUBBLE) != 0
-                        } == true,
+                        isBubble = isBubble,
+                        isOpened = isOpened,
                     )
                 },
                 keepNid = keepNid,
                 ignoredIds = NON_CONVERSATION_NOTIFICATION_IDS,
+                onlyOpened = onlyOpened,
+                previouslyOpenedIds = previouslyOpened,
             )
-            var demotedCount = 0
+            var closedCount = 0
             for (targetId in targets) {
-                val conv = ConversationStore.get(targetId, currentUserId)?.takeIf {
-                    CurrentUserScope.accepts(it) && it.contentIntent != null
-                }
-                if (conv != null) {
-                    conv.bubbleDemoted = true
-                    nm.notify(
-                        conv.nid,
-                        NotificationFactory.buildConversationNotification(
-                            context = context,
-                            conv = conv,
-                            silent = true,
-                            includeBubble = false,
-                        ),
-                    )
+                val matching = active.firstOrNull { it.id == targetId }
+                if (matching != null) {
+                    nm.cancel(matching.tag, targetId)
                 } else {
-                    val orphan = active.firstOrNull { it.id == targetId }
-                    if (orphan != null) {
-                        val stripped = orphan.notification?.let { notification ->
-                            runCatching {
-                                Notification.Builder.recoverBuilder(context, notification)
-                                    ?.setBubbleMetadata(null)
-                                    ?.setOnlyAlertOnce(true)
-                                    ?.build()
-                            }.getOrNull()
-                        }
-                        if (stripped != null) {
-                            nm.notify(orphan.tag, targetId, stripped)
-                        } else {
-                            nm.cancel(orphan.tag, targetId)
-                        }
-                    }
+                    nm.cancel(targetId)
                 }
-                bubbleExclusivity.onBubbleDemoted(targetId)
-                demotedCount++
+                ConversationStore.remove(targetId, currentUserId)
+                bubbleExclusivity.onNotificationRemoved(targetId)
+                closedCount++
             }
-            return demotedCount
+            if (closedCount > 0) {
+                refreshSummaries(context)
+            }
+            return closedCount
         }
 
         /** (Re)post one conversation's evolved notification and refresh summaries. */
@@ -415,18 +400,26 @@ class WeChatListenerService : NotificationListenerService() {
         val n = sbn.notification ?: return
         val isBubble = (n.flags and Notification.FLAG_BUBBLE) != 0
         val meta = n.bubbleMetadata
-        val isOpened = isBubble && meta != null &&
-            (meta.isNotificationSuppressed || meta.autoExpandBubble)
-        if (bubbleExclusivity.onOwnNotificationPosted(
-                nid = sbn.id,
-                isBubble = isBubble,
-                isOpened = isOpened,
-                nowMillis = SystemClock.elapsedRealtime(),
-            )
-        ) {
-            val demoted = dismissOtherBubbles(this, keepNid = sbn.id)
-            if (demoted > 0) {
-                Log.i(TAG, "Demoted $demoted other active bubble(s) for keepNid=${sbn.id}")
+        val trigger = bubbleExclusivity.onOwnNotificationPosted(
+            nid = sbn.id,
+            isBubble = isBubble,
+            isSuppressed = isBubble && meta?.isNotificationSuppressed == true,
+            isAutoExpand = isBubble && meta?.autoExpandBubble == true,
+            nowMillis = SystemClock.elapsedRealtime(),
+        )
+        when (trigger) {
+            BubbleOpenTrigger.NONE -> Unit
+            BubbleOpenTrigger.FROM_SHADE -> {
+                val closed = closeOtherBubbles(this, keepNid = sbn.id, onlyOpened = false)
+                if (closed > 0) {
+                    Log.i(TAG, "Closed $closed other active bubble(s) on shade open for keepNid=${sbn.id}")
+                }
+            }
+            BubbleOpenTrigger.FROM_STACK -> {
+                val closed = closeOtherBubbles(this, keepNid = sbn.id, onlyOpened = true)
+                if (closed > 0) {
+                    Log.i(TAG, "Closed $closed other opened bubble(s) on stack open for keepNid=${sbn.id}")
+                }
             }
         }
     }
@@ -586,7 +579,6 @@ class WeChatListenerService : NotificationListenerService() {
         // Capture eligibility only on a real source notification. Settings-side
         // reposts must not retrofit bubbles onto notifications that predate opt-in.
         conv.directChatEligible = Prefs.isDirectChatEnabled(this)
-        conv.bubbleDemoted = false
         InMemoryDiagnostics.record(sourceUserId, DiagnosticStage.BUBBLE_ELIGIBILITY)
         conv.title = title
         val identityResolution = ConversationIdentityStore.resolve(

@@ -157,7 +157,6 @@ object NotificationFactory {
         context: Context,
         conv: Conversation,
         silent: Boolean,
-        includeBubble: Boolean = !conv.bubbleDemoted,
     ): Notification {
         require(CurrentUserScope.accepts(conv)) { "conversation is outside current user" }
         val avatar = conv.displayLargeIcon(Prefs.isCircularAvatarEnabled(context))
@@ -208,8 +207,7 @@ object NotificationFactory {
         // launcher control uses only WeChat's public home entry, never chat extras.
         // Neither mode guarantees embedding; the system controls bubble display.
         // A stale or missing target must never receive bubble metadata.
-        if (includeBubble &&
-            Prefs.isBubbleEnabled(context) &&
+        if (Prefs.isBubbleEnabled(context) &&
             conv.directChatEligible &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             (conv.type == ConversationType.DIRECT || conv.type == ConversationType.GROUP) &&
