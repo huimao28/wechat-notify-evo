@@ -154,4 +154,29 @@ object Prefs {
         // before start/stop to close races with service creation and restart.
         prefs(context).edit().putBoolean(KeepAlivePreferencePolicy.KEY, value).commit()
     }
+
+    private const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
+    private const val KEY_UPDATE_CHANNEL = "update_channel"
+    private const val KEY_UPDATE_ENDPOINT = "update_endpoint"
+
+    fun isAutoCheckUpdateEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_AUTO_CHECK_UPDATE, true)
+
+    fun setAutoCheckUpdateEnabled(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_CHECK_UPDATE, value).apply()
+    }
+
+    fun updateChannel(context: Context, defaultVersionName: String = ""): AppUpdateChannel =
+        AppUpdateChannel.of(prefs(context).getString(KEY_UPDATE_CHANNEL, null), defaultVersionName)
+
+    fun setUpdateChannel(context: Context, channel: AppUpdateChannel) {
+        prefs(context).edit().putString(KEY_UPDATE_CHANNEL, channel.value).apply()
+    }
+
+    fun updateEndpoint(context: Context): AppUpdateEndpoint =
+        AppUpdateEndpoint.of(prefs(context).getString(KEY_UPDATE_ENDPOINT, null))
+
+    fun setUpdateEndpoint(context: Context, endpoint: AppUpdateEndpoint) {
+        prefs(context).edit().putString(KEY_UPDATE_ENDPOINT, endpoint.value).apply()
+    }
 }

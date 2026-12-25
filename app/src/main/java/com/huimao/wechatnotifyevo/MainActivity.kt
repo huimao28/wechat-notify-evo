@@ -28,6 +28,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +40,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -69,9 +71,15 @@ class MainActivity : ComponentActivity() {
 private fun AppContent(
     historyViewModel: HistoryViewModel = viewModel(),
     aiViewModel: AiViewModel = viewModel(),
+    updateViewModel: AppUpdateViewModel = viewModel(),
 ) {
+    val context = LocalContext.current
     val historyState by historyViewModel.state.collectAsStateWithLifecycle()
     val aiState by aiViewModel.state.collectAsStateWithLifecycle()
+    val updateState by updateViewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        updateViewModel.checkOnStartupIfAllowed()
+    }
     // One snapshot write per navigation event: NavDisplay can never observe an empty stack.
     val backStackSaver = remember { listSaver<List<AppRoute>, String>(
         save = { stack -> stack.map(AppRouteSavePolicy::encode) },
@@ -301,10 +309,30 @@ private fun AppContent(
                 lastNavigationWasPop = { lastNavigationWasPop },
                 lastNavigationWasTabSwitch = { lastNavigationWasTabSwitch },
             ) {
-                AboutScreen(onBack = ::navigateBack)
+                AboutScreen(
+                    onBack = ::navigateBack,
+                    updateState = updateState,
+                    onCheckUpdate = { updateViewModel.checkManually(context) },
+                    onSelectChannel = updateViewModel::setChannel,
+                    onSelectEndpoint = updateViewModel::setEndpoint,
+                    onToggleAutoCheck = updateViewModel::setAutoCheckEnabled,
+                )
             }
         },
     )
+
+    updateState.availableUpdate?.let { info ->
+        UpdateBottomSheet(
+            currentVersion = updateState.currentVersion,
+            updateInfo = info,
+            channel = updateState.channel,
+            downloadState = updateState.downloadState,
+            onDismiss = updateViewModel::dismissUpdateSheet,
+            onDownloadOrInstall = { updateViewModel.startDownloadAndInstall(context) },
+            onCancelDownload = updateViewModel::cancelDownload,
+            onOpenInBrowser = { context.openWebUrl(info.downloadUrl) },
+        )
+    }
 }
 
 @Composable
