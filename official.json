@@ -1,20 +1,20 @@
 {
-  "tag_name": "v1.2.3",
-  "name": "微信通知进化 v1.2.3",
-  "body": "# v1.2.3\n\n`v1.2.3` 正式版修复发布，解决新添加好友通知标题长期卡在「WeChat用户」以及进程重启/重连后通知栏偶发不折叠的问题。\n\n## 修复与优化\n\n- **修复会话标题卡在「WeChat用户」与改名不刷新**：\n  - 修复 `ConversationShortcuts` 只校验 `id` 与跳转目标而忽略标题变化的问题；当好友真实昵称同步、修改备注或群聊改名导致 `shortLabel / longLabel` 变化时，自动原地刷新系统会话 Shortcut 与会话通知渠道名（不改 `id`、不重置气泡/优先级等系统设置）。\n  - 新增微信占位标题（`WeChat用户` / `微信用户` / `WeChat User`）识别与真实发送者昵称兜底恢复逻辑，避免单聊被误判为以「WeChat用户」命名的群聊。\n- **修复通知栏偶发不折叠**：\n  - 将折叠摘要统计改为合并「内存活跃会话」与「系统通知栏中当前可见同组通知」，解决服务重连、进程被回收或覆盖安装后因内存丢失提前取消摘要导致 2 个及以上会话不再折叠的问题。\n  - 自动排除已在气泡中隐藏的通知，并在取消/滑掉通知路径消除异步竞态，准确维护折叠摘要与会话总数。\n",
-  "html_url": "https://github.com/huimao28/wechat-notify-evo/releases/tag/v1.2.3",
+  "tag_name": "v1.2.4",
+  "name": "微信通知进化 v1.2.4",
+  "body": "# v1.2.4\n\n`v1.2.4` 正式版发布，新增基于静态更新清单与应用内下载安装的 Material 3 检查更新功能，支持国内镜像自动切换与通道选择。\n\n## 新增功能\n\n- **应用内检查更新与更新弹窗**：\n  - 关于页新增「应用更新」卡片组，支持手动检查更新、切换更新通道（正式版 / 预发布版 / 全部版本）、切换更新源（自动 / GitHub 直连 / 国内镜像）以及开关启动时自动检查更新（每进程仅静默检查一次）。\n  - 检测到新版本时弹出 Material 3 更新弹窗，展示版本号对比、通道/线路/包大小标签与 Markdown 更新日志，支持应用内显示进度下载并调起系统安装器（含「安装未知应用」权限引导与浏览器下载兜底）。\n- **静态清单优先 + 镜像回退 + API 兜底**：\n  - 优先探测 `update-manifests` 静态清单（不受 GitHub API 匿名限流），自动模式下直连超时或失败自动切换国内镜像并让 APK 下载沿用命中线路，必要时再回退至 GitHub Releases API 并给出清晰的限流提示。\n  - Release 工作流发版后自动更新 `official.json` / `beta.json` 静态更新清单。\n",
+  "html_url": "https://github.com/huimao28/wechat-notify-evo/releases/tag/v1.2.4",
   "prerelease": false,
-  "created_at": "2026-12-25T14:07:31Z",
+  "created_at": "2026-12-25T15:16:41Z",
   "assets": [
     {
-      "browser_download_url": "https://github.com/huimao28/wechat-notify-evo/releases/download/v1.2.3/app-release.apk",
+      "browser_download_url": "https://github.com/huimao28/wechat-notify-evo/releases/download/v1.2.4/app-release.apk",
       "content_type": "application/vnd.android.package-archive",
-      "created_at": "2026-12-25T14:11:28Z",
-      "id": 940963864,
+      "created_at": "2026-12-25T15:20:48Z",
+      "id": 941277865,
       "name": "app-release.apk",
-      "size": 2315735,
+      "size": 2364959,
       "state": "uploaded",
-      "url": "https://api.github.com/repos/huimao28/wechat-notify-evo/releases/assets/940963864"
+      "url": "https://api.github.com/repos/huimao28/wechat-notify-evo/releases/assets/941277865"
     }
   ]
 }
