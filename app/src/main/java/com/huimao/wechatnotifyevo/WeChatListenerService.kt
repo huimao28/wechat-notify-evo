@@ -165,6 +165,8 @@ class WeChatListenerService : NotificationListenerService() {
             add(WeChatCallNotificationBridge.DIAGNOSTIC_ID)
         }
 
+        internal fun nonConversationNotificationIds(): Set<Int> = NON_CONVERSATION_NOTIFICATION_IDS
+
         fun isListenerConnected(): Boolean = listenerConnected.get()
 
         fun reconcileActiveCalls(): Int = liveInstance?.reconcileCurrentCalls() ?: -1
@@ -207,7 +209,7 @@ class WeChatListenerService : NotificationListenerService() {
                 onlyOpened = onlyOpened,
                 previouslyOpenedIds = previouslyOpened,
             )
-            var closedCount = 0
+            val closedIds = LinkedHashSet<Int>()
             for (targetId in targets) {
                 val matching = active.firstOrNull { it.id == targetId }
                 if (matching != null) {
@@ -217,12 +219,12 @@ class WeChatListenerService : NotificationListenerService() {
                 }
                 ConversationStore.remove(targetId, currentUserId)
                 bubbleExclusivity.onNotificationRemoved(targetId)
-                closedCount++
+                closedIds.add(targetId)
             }
-            if (closedCount > 0) {
-                refreshSummaries(context)
+            if (closedIds.isNotEmpty()) {
+                refreshSummaries(context, excludeIds = closedIds)
             }
-            return closedCount
+            return closedIds.size
         }
 
         /** (Re)post one conversation's evolved notification and refresh summaries. */
@@ -230,6 +232,7 @@ class WeChatListenerService : NotificationListenerService() {
             if (!CurrentUserScope.accepts(conv)) return
             val nm = notificationManager(context) ?: return
             ConversationShortcuts.publish(context, conv)
+            bubbleExclusivity.noteConversationPosted(conv.nid, SystemClock.elapsedRealtime())
             nm.notify(
                 conv.nid,
                 NotificationFactory.buildConversationNotification(context, conv, silent)
@@ -244,13 +247,13 @@ class WeChatListenerService : NotificationListenerService() {
             nm.cancel(nid)
             bubbleExclusivity.onNotificationRemoved(nid)
             ConversationShortcuts.remove(context, nid, sourceUserId)
-            refreshSummaries(context)
+            refreshSummaries(context, excludeIds = setOf(nid))
         }
 
-        /** Post or remove the one cross-type summary from active store state. */
-        fun refreshSummaries(context: Context) {
+        /** Post or remove the one cross-type summary from active shade + store state. */
+        fun refreshSummaries(context: Context, excludeIds: Set<Int> = emptySet()) {
             val nm = notificationManager(context) ?: return
-            val summary = NotificationFactory.buildSummaryNotification(context)
+            val summary = NotificationFactory.buildSummaryNotification(context, excludeIds)
             if (summary != null) {
                 nm.notify(NotificationFactory.SUMMARY_ID_UNIFIED, summary)
             } else {
@@ -413,12 +416,16 @@ class WeChatListenerService : NotificationListenerService() {
                 val closed = closeOtherBubbles(this, keepNid = sbn.id, onlyOpened = false)
                 if (closed > 0) {
                     Log.i(TAG, "Closed $closed other active bubble(s) on shade open for keepNid=${sbn.id}")
+                } else {
+                    refreshSummaries(this)
                 }
             }
             BubbleOpenTrigger.FROM_STACK -> {
                 val closed = closeOtherBubbles(this, keepNid = sbn.id, onlyOpened = true)
                 if (closed > 0) {
                     Log.i(TAG, "Closed $closed other opened bubble(s) on stack open for keepNid=${sbn.id}")
+                } else {
+                    refreshSummaries(this)
                 }
             }
         }
@@ -533,7 +540,7 @@ class WeChatListenerService : NotificationListenerService() {
             return
         }
         val extras = n.extras
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        val sourceTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
             ?.takeIf { it.isNotEmpty() } ?: run {
                 InMemoryDiagnostics.record(sourceUserId, DiagnosticStage.MISSING_TITLE)
                 return
@@ -548,6 +555,13 @@ class WeChatListenerService : NotificationListenerService() {
             InMemoryDiagnostics.record(sourceUserId, DiagnosticStage.MISSING_TEXT)
             return
         }
+        val carExt = Notification.CarExtender(n).unreadConversation
+        val title = resolveEffectiveWeChatTitle(
+            rawTitle = sourceTitle,
+            rawText = rawText,
+            ticker = ticker,
+            carExtMessages = carExt?.messages?.toList().orEmpty(),
+        )
 
         // Decide the conversation type before touching the store, so that a
         // group message we are configured to ignore never pollutes the archive.
@@ -601,7 +615,6 @@ class WeChatListenerService : NotificationListenerService() {
         // one: it carries an authoritative public message list. Action entry
         // points were selected above from standard actions first, then this
         // extender, without reconstructing any internal WeChat intent.
-        val carExt = Notification.CarExtender(n).unreadConversation
         var usedCarExtMessages = false
         if (carExt != null) {
             val extMessages = carExt.messages
@@ -684,6 +697,9 @@ class WeChatListenerService : NotificationListenerService() {
         if (sbn.packageName == packageName) {
             if (sourceUserForProcessing(sbn) != null) {
                 bubbleExclusivity.onNotificationRemoved(sbn.id)
+                if (sbn.id !in NON_CONVERSATION_NOTIFICATION_IDS) {
+                    refreshSummaries(this, excludeIds = setOf(sbn.id))
+                }
             }
             return
         }
@@ -711,6 +727,6 @@ class WeChatListenerService : NotificationListenerService() {
         ConversationStore.remove(sbn.id, sourceUserId)
         val nm = notificationManager(this) ?: return
         nm.cancel(conv.nid)
-        refreshSummaries(this)
+        refreshSummaries(this, excludeIds = setOf(conv.nid))
     }
 }

@@ -64,4 +64,12 @@ class ShortcutTargetCoreTest {
         assertFalse(ShortcutTargetCore.sameTarget(expected.copy(introIsMultiTalker = true), expected))
         assertFalse(ShortcutTargetCore.sameTarget(expected.copy(mainUser = null), expected))
     }
+
+    @Test fun labelsMatchDetectsStaleNickname() {
+        assertTrue(ShortcutTargetCore.labelsMatch("克里鸣", "克里鸣", "克里鸣"))
+        assertFalse(ShortcutTargetCore.labelsMatch("WeChat用户", "WeChat用户", "克里鸣"))
+        assertFalse(ShortcutTargetCore.labelsMatch("克里鸣", "WeChat用户", "克里鸣"))
+        assertFalse(ShortcutTargetCore.labelsMatch("WeChat用户", "克里鸣", "克里鸣"))
+        assertFalse(ShortcutTargetCore.labelsMatch(null, "克里鸣", "克里鸣"))
+    }
 }

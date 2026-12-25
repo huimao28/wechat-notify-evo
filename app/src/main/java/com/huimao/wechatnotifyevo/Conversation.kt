@@ -220,3 +220,36 @@ fun splitSender(text: String): Pair<String?, String> {
     if (pos <= 0) return null to text
     return text.substring(0, pos) to text.substring(pos + 2)
 }
+
+private val PLACEHOLDER_USER_TITLES = setOf(
+    "wechat用户", "wechat 用户", "微信用户", "微信 用户", "wechat user", "weixin user",
+)
+
+/** True when WeChat emitted a temporary placeholder title for a newly added / unsynced contact. */
+fun isPlaceholderUserTitle(title: String): Boolean =
+    title.trim().lowercase() in PLACEHOLDER_USER_TITLES
+
+/**
+ * When WeChat sends a placeholder title (e.g. "WeChat用户") while the message body,
+ * CarExtender, or ticker already identifies a single real sender, recover that nickname
+ * so the conversation is not titled "WeChat用户" or misclassified as a group chat.
+ */
+fun resolveEffectiveWeChatTitle(
+    rawTitle: String,
+    rawText: String,
+    ticker: String,
+    carExtMessages: List<String> = emptyList(),
+): String {
+    if (!isPlaceholderUserTitle(rawTitle)) return rawTitle
+    val extSenders = carExtMessages
+        .mapNotNull { entry -> splitSender(entry).first?.trim()?.takeIf { it.isNotEmpty() && !isPlaceholderUserTitle(it) } }
+        .toSet()
+    if (extSenders.size == 1) return extSenders.first()
+    if (extSenders.size > 1) return rawTitle
+    val (textNoCounter, _) = stripCounter(rawText)
+    val bodySender = splitSender(textNoCounter).first?.trim()
+    if (!bodySender.isNullOrEmpty() && !isPlaceholderUserTitle(bodySender)) return bodySender
+    val tickerSender = splitSender(ticker).first?.trim()
+    if (!tickerSender.isNullOrEmpty() && !isPlaceholderUserTitle(tickerSender)) return tickerSender
+    return rawTitle
+}

@@ -96,6 +96,6 @@ class EvolutionActionReceiver : BroadcastReceiver() {
         val nid = conv.nid
         ConversationShortcuts.remove(context, nid, conv.sourceUserId)
         ConversationStore.remove(nid, conv.sourceUserId)
-        WeChatListenerService.refreshSummaries(context)
+        WeChatListenerService.refreshSummaries(context, excludeIds = setOf(nid))
     }
 }

@@ -115,16 +115,24 @@ object ConversationShortcuts {
                 return false
             }
             val launch = targetIntent(context, conv, sm) ?: return false
-            val already = sm.getShortcuts(MATCH_OWN_SHORTCUTS)
-                .any { it.id == id && sameTarget(it.intent, launch) }
-            if (already) {
+            val existing = sm.getShortcuts(MATCH_OWN_SHORTCUTS)
+                .firstOrNull { it.id == id }
+            val targetMatches = existing != null && sameTarget(existing.intent, launch)
+            val labelsMatch = existing != null && ShortcutTargetCore.labelsMatch(
+                existingShortLabel = existing.shortLabel?.toString(),
+                existingLongLabel = existing.longLabel?.toString(),
+                expectedTitle = conv.title,
+            )
+            if (targetMatches && labelsMatch) {
                 conv.shortcutPushed = true
                 return true
             }
             if (sm.isRateLimitingActive) {
-                conv.shortcutPushed = false
-                conv.learningStatus = "系统 shortcut 限流：本次使用普通消息通知"
-                return false
+                conv.shortcutPushed = targetMatches
+                if (!targetMatches) {
+                    conv.learningStatus = "系统 shortcut 限流：本次使用普通消息通知"
+                }
+                return targetMatches
             }
             val avatar = conv.displayLargeIcon(Prefs.isCircularAvatarEnabled(context))
             val person = Person.Builder().setName(conv.title).setKey(ConversationPersonKeys.participant(id))

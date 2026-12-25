@@ -42,6 +42,12 @@ object ShortcutTargetCore {
 
     fun sameTarget(actual: Target?, expected: Target): Boolean = actual == expected
 
+    fun labelsMatch(
+        existingShortLabel: String?,
+        existingLongLabel: String?,
+        expectedTitle: String,
+    ): Boolean = existingShortLabel == expectedTitle && existingLongLabel == expectedTitle
+
     /** Candidates are entries returned by this app's ShortcutManager only. */
     fun restorableMainUser(stableId: String, candidates: Iterable<OwnShortcut>): String? = candidates
         .firstOrNull {

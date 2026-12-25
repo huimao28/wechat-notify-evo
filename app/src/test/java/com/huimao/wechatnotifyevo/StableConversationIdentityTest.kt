@@ -60,6 +60,9 @@ class StableConversationIdentityTest {
         assertTrue(ConversationChannelPolicy.shouldCreate(false, true))
         assertFalse(ConversationChannelPolicy.shouldCreate(true, true))
         assertFalse(ConversationChannelPolicy.shouldCreate(false, false))
+        assertTrue(ConversationChannelPolicy.shouldUpdateName("WeChat用户", "克里鸣"))
+        assertFalse(ConversationChannelPolicy.shouldUpdateName("克里鸣", "克里鸣"))
+        assertFalse(ConversationChannelPolicy.shouldUpdateName("WeChat用户", ""))
     }
 
     @Test fun notificationAssociationRequiresPublishedShortcut() {

@@ -58,4 +58,81 @@ class UnifiedConversationFoldingPolicyTest {
         assertEquals(900010, UnifiedConversationFoldingPolicy.SUMMARY_ID)
         assertEquals(NotificationFactory.SUMMARY_ID_UNIFIED, UnifiedConversationFoldingPolicy.SUMMARY_ID)
     }
+
+    @Test fun `mergeWithActiveShade restores pre-restart shade notifications and excludes suppressed bubbles`() {
+        val liveConv = Conversation(nid = 101, sourceUserId = 0).apply {
+            title = "ORFC拉力赛竞赛群"
+            type = ConversationType.GROUP
+            notificationPostTime = 200L
+            messages.add(ChatMessage("最新消息", "栖玖.", 200L))
+        }
+        val activeShade = listOf(
+            // Pre-restart notification still in shade, missing from in-memory ConversationStore
+            UnifiedConversationFoldingPolicy.ActiveShadeEntry(
+                id = 102,
+                groupKey = UnifiedConversationFoldingPolicy.GROUP_KEY,
+                isGroupSummary = false,
+                isBubbleSuppressed = false,
+                title = "玩卡玩机群",
+                lastMessage = "企鹅炸土豆: 好的",
+                postTime = 100L,
+            ),
+            // Open bubble hidden from shade must not inflate shade count
+            UnifiedConversationFoldingPolicy.ActiveShadeEntry(
+                id = 103,
+                groupKey = UnifiedConversationFoldingPolicy.GROUP_KEY,
+                isGroupSummary = false,
+                isBubbleSuppressed = true,
+                title = "气泡好友",
+                lastMessage = "在吗",
+                postTime = 150L,
+            ),
+            // Summary itself and non-group notifications must be ignored
+            UnifiedConversationFoldingPolicy.ActiveShadeEntry(
+                id = UnifiedConversationFoldingPolicy.SUMMARY_ID,
+                groupKey = UnifiedConversationFoldingPolicy.GROUP_KEY,
+                isGroupSummary = true,
+                isBubbleSuppressed = false,
+                title = "微信通知进化",
+                lastMessage = "2 个会话有新消息",
+                postTime = 200L,
+            ),
+            UnifiedConversationFoldingPolicy.ActiveShadeEntry(
+                id = 999,
+                groupKey = "other_group",
+                isGroupSummary = false,
+                isBubbleSuppressed = false,
+                title = "保活服务",
+                lastMessage = "",
+                postTime = 50L,
+            ),
+        )
+        val merged = UnifiedConversationFoldingPolicy.mergeWithActiveShade(
+            conversations = listOf(liveConv),
+            activeShade = activeShade,
+            ignoredIds = setOf(UnifiedConversationFoldingPolicy.SUMMARY_ID),
+        )
+        val result = UnifiedConversationFoldingPolicy.evaluate(merged)
+        assertTrue(result.showSummary)
+        assertEquals(2, result.totalCount)
+        assertEquals(listOf(101, 102), result.entries.map { it.id })
+
+        // Excluding a just-cancelled id drops count back to 1 and cancels summary.
+        val afterCancel = UnifiedConversationFoldingPolicy.evaluate(
+            UnifiedConversationFoldingPolicy.mergeWithActiveShade(
+                conversations = listOf(liveConv),
+                activeShade = activeShade,
+                ignoredIds = setOf(UnifiedConversationFoldingPolicy.SUMMARY_ID, 102),
+            )
+        )
+        assertFalse(afterCancel.showSummary)
+        assertEquals(1, afterCancel.totalCount)
+    }
+
+    @Test fun `totalCount preserves full active count when entries exceed five lines`() {
+        val result = UnifiedConversationFoldingPolicy.evaluate((1..7).map(::entry))
+        assertTrue(result.showSummary)
+        assertEquals(5, result.entries.size)
+        assertEquals(7, result.totalCount)
+    }
 }
