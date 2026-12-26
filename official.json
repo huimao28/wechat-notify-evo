@@ -1,20 +1,20 @@
 {
-  "tag_name": "v1.2.5",
-  "name": "微信通知进化 v1.2.5",
-  "body": "# v1.2.5\n\n`v1.2.5` 正式版发布，新增可选的匿名使用统计模块与设置页隐私开关，帮助了解版本分布与基础兼容情况。\n\n## 新增与优化\n\n- **匿名使用统计与设置页隐私开关**：\n  - 在「设置 → 隐私与本地记录」新增「匿名使用统计」开关（可随时关闭，关闭后完全不上报）及完整字段说明。\n  - 仅通过独立中转接口上报本地随机生成的 UUID（`client_id`）及严格白名单字段（`app_id`、`app_version`、`android_version`、`device_brand`、`feature`、`engagement_time_msec`、`session_id`），事件仅限应用冷启动、通知处理活跃心跳（每 6 小时至多 1 次）、功能入口与更新检查；绝不收集任何通知标题/正文、联系人、账号、设备硬件标识、IP 或 UA。\n  - 失败静默丢弃、不重试风暴，不影响通知监听与主界面性能。\n",
-  "html_url": "https://github.com/huimao28/wechat-notify-evo/releases/tag/v1.2.5",
+  "tag_name": "v1.2.6",
+  "name": "微信通知进化 v1.2.6",
+  "body": "# v1.2.6\n\n`v1.2.6` 正式版修复发布，彻底解决 2 个及以上会话在通知栏偶发不折叠的问题。\n\n## 修复与优化\n\n- **修复通知栏异步竞态导致的偶发不折叠**：\n  - 消除会话新消息刚重新发出时，系统 `activeNotifications` 尚未刷新完旧的气泡隐藏标记（`isBubbleSuppressed`）而误将折叠摘要取消的异步竞态。\n  - 在系统落地本应用通知状态变化（含气泡收起或重新回到通知栏）后自动执行防抖自愈校验，按需补发或更新折叠摘要。\n- **完善会话清理与摘要渠道兜底**：\n  - 点击或滑掉进化通知时同步清理内存活跃会话状态，避免残留会话计数干扰折叠判断；清空会话时基于最新通知栏快照统一刷新摘要。\n  - 摘要通知渠道被系统关闭时自动回退至可用渠道，避免因渠道静音/禁用导致整组通知失去折叠容器。\n",
+  "html_url": "https://github.com/huimao28/wechat-notify-evo/releases/tag/v1.2.6",
   "prerelease": false,
-  "created_at": "2026-12-25T16:36:43Z",
+  "created_at": "2026-12-26T16:40:14Z",
   "assets": [
     {
-      "browser_download_url": "https://github.com/huimao28/wechat-notify-evo/releases/download/v1.2.5/app-release.apk",
+      "browser_download_url": "https://github.com/huimao28/wechat-notify-evo/releases/download/v1.2.6/app-release.apk",
       "content_type": "application/vnd.android.package-archive",
-      "created_at": "2026-12-25T16:41:02Z",
-      "id": 941633759,
+      "created_at": "2026-12-26T16:44:36Z",
+      "id": 947503085,
       "name": "app-release.apk",
-      "size": 2364959,
+      "size": 2364955,
       "state": "uploaded",
-      "url": "https://api.github.com/repos/huimao28/wechat-notify-evo/releases/assets/941633759"
+      "url": "https://api.github.com/repos/huimao28/wechat-notify-evo/releases/assets/947503085"
     }
   ]
 }
