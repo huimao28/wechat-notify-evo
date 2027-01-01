@@ -285,10 +285,10 @@ private fun SettingsHomeContent(
                 SettingsHomeEntry(
                     category = SettingsCategory.APPEARANCE,
                     title = "外观",
-                    summary = "头像兼容与通知图标",
+                    summary = "莫奈取色、头像兼容与通知图标",
                     icon = Icons.Default.Palette,
                     color = Color(0xFFC2185B),
-                    keywords = "外观 头像 图标",
+                    keywords = "外观 莫奈 取色 主题 头像 图标",
                 ),
                 SettingsHomeEntry(
                     category = SettingsCategory.DIAGNOSTICS,
@@ -651,8 +651,7 @@ private data class SettingsHomeEntry(
 
 /** Adaptive page canvas matching Android 16 Google Settings in both light and dark themes. */
 @Composable
-internal fun settingsPageBackground(): Color =
-    if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainer
+internal fun settingsPageBackground(): Color = Color.Transparent
 
 /** Adaptive elevated card surface that clearly separates from [settingsPageBackground]. */
 @Composable
@@ -1155,18 +1154,27 @@ private fun AppearanceSection(
         Prefs.ICON_CUSTOM -> "自定义"
         else -> "默认"
     }
+    val monetContext = LocalContext.current
+    var monetEnabled by remember { mutableStateOf(Prefs.isDynamicColorEnabled(monetContext)) }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        SettingsSwitchTile(
+            title = "莫奈取色",
+            description = "开启后跟随系统壁纸取色；关闭时使用微信绿品牌色渐变（默认关闭）",
+            checked = monetEnabled,
+            shape = settingsGroupItemShape(0, 3),
+            onCheckedChange = { monetEnabled = it; Prefs.setDynamicColorEnabled(monetContext, it) },
+        )
         SettingsSwitchTile(
             title = "圆形头像兼容",
             description = "把微信方形头像中心裁剪成圆形透明位图，改善部分厂商的通知头像显示；关闭后使用微信原头像",
             checked = state.circularAvatarEnabled,
-            shape = settingsGroupItemShape(0, 2),
+            shape = settingsGroupItemShape(1, 3),
             onCheckedChange = actions.setCircularAvatarEnabled,
         )
         SettingsActionTile(
             title = "通知小图标",
             summary = "修改状态栏小图标；头像角标由系统绘制，无法保证同步改变",
-            shape = settingsGroupItemShape(1, 2),
+            shape = settingsGroupItemShape(2, 3),
             trailing = {
                 Surface(
                     shape = CircleShape,
