@@ -1,20 +1,20 @@
 {
-  "tag_name": "v1.2.6",
-  "name": "微信通知进化 v1.2.6",
-  "body": "# v1.2.6\n\n`v1.2.6` 正式版修复发布，彻底解决 2 个及以上会话在通知栏偶发不折叠的问题。\n\n## 修复与优化\n\n- **修复通知栏异步竞态导致的偶发不折叠**：\n  - 消除会话新消息刚重新发出时，系统 `activeNotifications` 尚未刷新完旧的气泡隐藏标记（`isBubbleSuppressed`）而误将折叠摘要取消的异步竞态。\n  - 在系统落地本应用通知状态变化（含气泡收起或重新回到通知栏）后自动执行防抖自愈校验，按需补发或更新折叠摘要。\n- **完善会话清理与摘要渠道兜底**：\n  - 点击或滑掉进化通知时同步清理内存活跃会话状态，避免残留会话计数干扰折叠判断；清空会话时基于最新通知栏快照统一刷新摘要。\n  - 摘要通知渠道被系统关闭时自动回退至可用渠道，避免因渠道静音/禁用导致整组通知失去折叠容器。\n",
-  "html_url": "https://github.com/huimao28/wechat-notify-evo/releases/tag/v1.2.6",
+  "tag_name": "v1.2.7",
+  "name": "微信通知进化 v1.2.7",
+  "body": "# v1.2.7\n\n`v1.2.7` 正式版发布，内置官方免费 AI 中转（基于 Cloudflare Workers + 硅基流动免费模型），开箱免配 Key 即可直接使用 AI 消息总结与对话。\n\n## 更新内容\n\n- **内置官方免费 AI 中转（开箱即用）**：\n  - 首次使用自动预置「官方免费中转（硅基流动）」（`ai.huimaotech.com`），免填 API Key 即可直接使用 AI 总结与问答；\n  - 预置 6 个硅基流动免费对话模型可随时切换：默认 `Qwen3 8B（推荐）`、`GLM-4 9B（快速）`、`GLM-Z1 9B（推理）`、`DeepSeek-R1 8B（推理）`、`Qwen2.5 7B（通用）`、`Qwen3.5 4B（轻量）`；\n  - 保留完整多 Provider 与自备 Key（BYOK）能力，新增「硅基流动（自备 Key）」预设，已有自定义配置的用户默认项不受影响。\n- **体验与问题修复**：\n  - 模型选择面板、Provider 列表与设置摘要卡片清晰标注「官方免费中转 · 免 Key」状态；\n  - 修复 Provider 编辑页点击「清除 API Key」按钮未生效的问题。\n\n## 技术细节\n\n- **官方中转与免 Key 架构（`AiProviders.kt`、`AiConfig.kt`、`AiClient.kt`、`AiViewModel.kt`）**：\n  - 新增 `AiProviderKind.OFFICIAL`、`AiProviderKind.SILICONFLOW` 与 `OfficialAiRelay` 预置配置，`AiProviderStore.load()` 通过幂等标记首次自动写入官方中转与 6 个免费模型（无默认项时自动设为默认）；\n  - `AiProvider` 与 `AiConfig` 新增 `requiresApiKey` 判定，`OkHttpAiCompletionClient` 与 `AiModelsClient` 在无 Key 时省略空 `Authorization` 请求头，支持对话、Quick Test 与 `GET /v1/models` 免 Key 调用。\n- **云端中转适配**：`https://ai.huimaotech.com` 服务端强制锁定免费模型白名单（付费模型直接 `403` 拦截），并将请求体/单条消息上限扩容至 `192 KB` / `52,000` 字符以适配整日通知摘要。\n",
+  "html_url": "https://github.com/huimao28/wechat-notify-evo/releases/tag/v1.2.7",
   "prerelease": false,
-  "created_at": "2026-12-26T16:40:14Z",
+  "created_at": "2027-01-01T04:05:46Z",
   "assets": [
     {
-      "browser_download_url": "https://github.com/huimao28/wechat-notify-evo/releases/download/v1.2.6/app-release.apk",
+      "browser_download_url": "https://github.com/huimao28/wechat-notify-evo/releases/download/v1.2.7/app-release.apk",
       "content_type": "application/vnd.android.package-archive",
-      "created_at": "2026-12-26T16:44:36Z",
-      "id": 947503085,
+      "created_at": "2027-01-01T04:10:35Z",
+      "id": 981756679,
       "name": "app-release.apk",
-      "size": 2364955,
+      "size": 2364959,
       "state": "uploaded",
-      "url": "https://api.github.com/repos/huimao28/wechat-notify-evo/releases/assets/947503085"
+      "url": "https://api.github.com/repos/huimao28/wechat-notify-evo/releases/assets/981756679"
     }
   ]
 }
