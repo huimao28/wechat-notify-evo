@@ -215,7 +215,9 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             val effWidth = maxOf(spec.width, frame.windowBounds.right)
             val effHeight = maxOf(spec.height, frame.windowBounds.bottom)
 
-            val titleMatches = ShizukuReplyPolicy.hasMatchingChatTitle(
+            val titleMatches = frame.windowTitles.any {
+                ShizukuReplyPolicy.titlesMatch(it, expectedTitle)
+            } || ShizukuReplyPolicy.hasMatchingChatTitle(
                 nodes = frame.snapshots,
                 expectedTitle = expectedTitle,
                 displayHeight = effHeight,
@@ -414,15 +416,26 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         val hasInput = ShizukuReplyPolicy.findMessageInputIndex(snaps, effH, effW) != null
         val matchAny = ShizukuReplyPolicy.hasMatchingTitleAnywhere(snaps, expectedTitle)
         val subAny = ShizukuReplyPolicy.hasSubstringMatchAnywhere(snaps, expectedTitle)
-        val expLen = ShizukuReplyPolicy.normalizeTitle(expectedTitle).length
+        val expNorm = ShizukuReplyPolicy.normalizeTitle(expectedTitle)
+        val subSig = snaps.firstOrNull { n ->
+            n.text?.contains(expNorm) == true || n.contentDescription?.contains(expNorm) == true
+        }?.let { n ->
+            val tLen = n.text?.trim()?.length ?: 0
+            val dLen = n.contentDescription?.trim()?.length ?: 0
+            "y=${n.top}(T$tLen/D$dLen)"
+        } ?: "none"
+        val winTLens = frame.windowTitles.joinToString(",") { it.length.toString() }.ifEmpty { "-" }
+        val expLen = expNorm.length
         val wb = frame.windowBounds
-        return "nodes=${snaps.size}/vis=$visCount, expLen=$expLen, top=${topTextNodes.size}[$topLenSig], in=$hasInput, any=$matchAny, sub=$subAny, rl=$relaunchCount, am=${launchTrace.joinToString("/")}, win=[${wb.left},${wb.top},${wb.right},${wb.bottom}]"
+        return "nodes=${snaps.size}/${frame.visitedNodes}/vis=$visCount, expLen=$expLen, winT=[$winTLens], top=${topTextNodes.size}[$topLenSig], in=$hasInput, any=$matchAny, sub=$subAny($subSig), rl=$relaunchCount, am=${launchTrace.joinToString("/")}, win=[${wb.left},${wb.top},${wb.right},${wb.bottom}]"
     }
 
     private data class WeChatFrame(
         val rawNodes: List<AccessibilityNodeInfo>,
         val snapshots: List<ShizukuReplyPolicy.NodeSnapshot>,
         val windowBounds: Rect,
+        val windowTitles: List<String>,
+        val visitedNodes: Int,
     )
 
     private fun readWeChatFrame(uiSession: UiAutomationSession, displayId: Int): WeChatFrame? {
@@ -435,15 +448,18 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         if (wechatWindows.isEmpty()) return null
 
         val bounds = Rect()
-        val rawNodes = ArrayList<AccessibilityNodeInfo>(128)
-        val snapshots = ArrayList<ShizukuReplyPolicy.NodeSnapshot>(128)
+        val windowTitles = ArrayList<String>(2)
+        val rawNodes = ArrayList<AccessibilityNodeInfo>(256)
+        val snapshots = ArrayList<ShizukuReplyPolicy.NodeSnapshot>(256)
+        val visited = intArrayOf(0)
         for (w in wechatWindows) {
             val wb = Rect()
             w.getBoundsInScreen(wb)
             bounds.union(wb)
-            collectNodes(w.root, rawNodes, snapshots)
+            w.title?.toString()?.takeIf { it.isNotBlank() }?.let { windowTitles.add(it) }
+            collectNodes(w.root, rawNodes, snapshots, visited)
         }
-        return WeChatFrame(rawNodes, snapshots, bounds)
+        return WeChatFrame(rawNodes, snapshots, bounds, windowTitles, visited[0])
     }
 
     private fun currentInputLength(
@@ -532,30 +548,46 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         node: AccessibilityNodeInfo?,
         rawOut: MutableList<AccessibilityNodeInfo>,
         snapOut: MutableList<ShizukuReplyPolicy.NodeSnapshot>,
+        visited: IntArray,
     ) {
-        if (node == null || rawOut.size >= MAX_NODES_PER_TICK) return
-        val rect = Rect()
-        node.getBoundsInScreen(rect)
-        val idx = rawOut.size
-        rawOut.add(node)
-        snapOut.add(
-            ShizukuReplyPolicy.NodeSnapshot(
-                index = idx,
-                className = node.className?.toString().orEmpty(),
-                text = node.text?.toString(),
-                contentDescription = node.contentDescription?.toString(),
-                editable = node.isEditable,
-                clickable = node.isClickable,
-                visibleToUser = node.isVisibleToUser,
-                left = rect.left,
-                top = rect.top,
-                right = rect.right,
-                bottom = rect.bottom,
+        if (node == null || visited[0] >= MAX_VISIT_NODES || rawOut.size >= MAX_NODES_PER_TICK) return
+        visited[0]++
+        val cls = node.className?.toString().orEmpty()
+        val text = node.text?.toString()
+        val desc = node.contentDescription?.toString()
+        val editable = node.isEditable
+        val clickable = node.isClickable
+        val interesting = !text.isNullOrBlank() ||
+            !desc.isNullOrBlank() ||
+            editable ||
+            clickable ||
+            cls.endsWith("EditText") ||
+            cls.endsWith("Button") ||
+            cls.endsWith("TextView")
+        if (interesting) {
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            val idx = rawOut.size
+            rawOut.add(node)
+            snapOut.add(
+                ShizukuReplyPolicy.NodeSnapshot(
+                    index = idx,
+                    className = cls,
+                    text = text,
+                    contentDescription = desc,
+                    editable = editable,
+                    clickable = clickable,
+                    visibleToUser = node.isVisibleToUser,
+                    left = rect.left,
+                    top = rect.top,
+                    right = rect.right,
+                    bottom = rect.bottom,
+                )
             )
-        )
+        }
         val childCount = node.childCount
         for (i in 0 until childCount) {
-            collectNodes(node.getChild(i), rawOut, snapOut)
+            collectNodes(node.getChild(i), rawOut, snapOut, visited)
         }
     }
 
@@ -826,11 +858,12 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             runCatching {
                 val info = uiAutomation.serviceInfo
                 if (info != null) {
-                    // Omit FLAG_INCLUDE_NOT_IMPORTANT_VIEWS so hidden MainUI layout containers
-                    // inside LauncherUI do not bloat or truncate traversal before ChattingUIFragment.
-                    info.flags = (info.flags or
-                        android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) and
-                        android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS.inv()
+                    // Include not-important views because WeChat 8.0.80's chat ActionBar title TextView
+                    // can be marked not-important-for-accessibility; collectNodes skips empty containers
+                    // and traverses up to MAX_VISIT_NODES so ChattingUIFragment is never truncated.
+                    info.flags = info.flags or
+                        android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                        android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
                     uiAutomation.serviceInfo = info
                 }
             }
@@ -875,6 +908,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         private const val POST_COMMIT_SETTLE_MS = 1_000L
         private const val POST_BACK_WAIT_MS = 150L
         private const val MAX_NODES_PER_TICK = 2_500
+        private const val MAX_VISIT_NODES = 6_000
 
         private fun ensureHiddenApiBypass() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
