@@ -1011,16 +1011,12 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
 
                 uiAutomation = instantiateUiAutomation(shellContext, thread.looper, iConnClass, connection)
                 // Always pass FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES so we never disable TalkBack or user services.
-                val connected = runCatching {
-                    val m = UiAutomation::class.java.getMethod("connect", Int::class.javaPrimitiveType)
-                    m.invoke(uiAutomation, UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
-                    true
-                }.getOrElse {
-                    val m = UiAutomation::class.java.getMethod("connect")
-                    m.invoke(uiAutomation)
-                    true
+                val connectWithFlags = UiAutomation::class.java.getMethod("connect", Int::class.javaPrimitiveType)
+                try {
+                    connectWithFlags.invoke(uiAutomation, UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+                } catch (ite: java.lang.reflect.InvocationTargetException) {
+                    throw ite.targetException ?: ite
                 }
-                if (!connected) throw IllegalStateException("UiAutomation connect failed")
 
                 val info = uiAutomation.serviceInfo
                     ?: throw IllegalStateException("UiAutomation connected with null serviceInfo")
@@ -1036,7 +1032,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 }
                 runCatching { thread.quitSafely() }
                 if (attempt == 0) {
-                    SystemClock.sleep(180L)
+                    SystemClock.sleep(200L)
                 }
             }
         }

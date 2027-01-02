@@ -32,7 +32,7 @@ object ShizukuReplyBridge {
     private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
     private const val PERMISSION_REQUEST_CODE = 10412
     private const val SERVICE_BIND_TIMEOUT_SEC = 5L
-    private const val USER_SERVICE_VERSION = 1
+    private const val USER_SERVICE_VERSION = 2
 
     private val worker = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "wne-shizuku-reply").apply { isDaemon = true }
@@ -56,7 +56,7 @@ object ShizukuReplyBridge {
         private set
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        refreshStatus(null)
+        updateAvailabilityOnly(null)
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
@@ -79,11 +79,15 @@ object ShizukuReplyBridge {
         if (listenersRegistered) return
         synchronized(lock) {
             if (listenersRegistered) return
+            // Mark registered BEFORE addBinderReceivedListenerSticky because Shizuku invokes
+            // the sticky listener synchronously on the calling thread when the binder is already live.
+            listenersRegistered = true
             runCatching {
                 Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
                 Shizuku.addBinderDeadListener(binderDeadListener)
                 Shizuku.addRequestPermissionResultListener(permissionResultListener)
-                listenersRegistered = true
+            }.onFailure {
+                listenersRegistered = false
             }
         }
     }
@@ -96,6 +100,10 @@ object ShizukuReplyBridge {
 
     fun refreshStatus(context: Context?): ShizukuAvailability {
         ensureListenersRegistered()
+        return updateAvailabilityOnly(context)
+    }
+
+    private fun updateAvailabilityOnly(context: Context?): ShizukuAvailability {
         val state = runCatching {
             when {
                 Shizuku.pingBinder() -> {
