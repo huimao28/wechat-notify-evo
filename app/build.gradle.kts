@@ -69,6 +69,7 @@ android {
 
     buildFeatures {
         compose = true
+        aidl = true
     }
 
     sourceSets["main"].assets.srcDir(generatedLegalAssets)
@@ -104,6 +105,9 @@ dependencies {
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     implementation("com.squareup.okhttp3:okhttp:5.3.2")
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
     ksp("androidx.room:room-compiler:2.8.5")
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.3.2")
     testImplementation("com.squareup.okhttp3:okhttp-tls:5.3.2")

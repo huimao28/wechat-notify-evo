@@ -48,6 +48,15 @@ object Prefs {
         prefs(context).edit().putBoolean(KEY_REPLY, value).apply()
     }
 
+    private const val KEY_SHIZUKU_REPLY = "shizuku_inline_reply_enabled"
+
+    fun isShizukuReplyEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SHIZUKU_REPLY, false)
+
+    fun setShizukuReplyEnabled(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SHIZUKU_REPLY, value).apply()
+    }
+
     fun isCallStyleEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_CALL_STYLE, true)
     fun setCallStyleEnabled(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_CALL_STYLE, value).apply()

@@ -116,6 +116,11 @@ private data class SettingsUiState(
     val enabled: Boolean,
     val callStyleEnabled: Boolean,
     val replyEnabled: Boolean,
+    val shizukuReplyEnabled: Boolean,
+    val shizukuAvailability: ShizukuAvailability,
+    val shizukuProbeBusy: Boolean,
+    val shizukuProbeSummary: String,
+    val shizukuLastReplySummary: String,
     val androidAutoCompatMode: String,
     val groupEnabled: Boolean,
     val keepAliveEnabled: Boolean,
@@ -133,6 +138,9 @@ private data class SettingsActions(
     val setEnabled: (Boolean) -> Unit = {},
     val setCallStyleEnabled: (Boolean) -> Unit = {},
     val setReplyEnabled: (Boolean) -> Unit = {},
+    val setShizukuReplyEnabled: (Boolean) -> Unit = {},
+    val authorizeShizuku: () -> Unit = {},
+    val probeShizuku: () -> Unit = {},
     val setAndroidAutoCompatMode: (String) -> Unit = {},
     val setGroupEnabled: (Boolean) -> Unit = {},
     val setKeepAliveEnabled: (Boolean) -> Unit = {},
@@ -401,6 +409,7 @@ fun SettingsCategoryScreen(
     var enabled by remember { mutableStateOf(Prefs.isEnabled(context)) }
     var callStyleEnabled by remember { mutableStateOf(Prefs.isCallStyleEnabled(context)) }
     var replyEnabled by remember { mutableStateOf(Prefs.isReplyEnabled(context)) }
+    var shizukuReplyEnabled by remember { mutableStateOf(Prefs.isShizukuReplyEnabled(context)) }
     var androidAutoCompatMode by remember { mutableStateOf(Prefs.androidAutoCompatMode(context)) }
     var groupEnabled by remember { mutableStateOf(Prefs.isGroupEnabled(context)) }
     var keepAliveEnabled by remember { mutableStateOf(Prefs.isKeepAliveEnabled(context)) }
@@ -414,6 +423,7 @@ fun SettingsCategoryScreen(
     fun refreshPermissions() {
         listenerGranted = isListenerGranted(context)
         postGranted = isPostGranted(context)
+        ShizukuReplyBridge.refreshStatus(context)
     }
     fun repostConversations() {
         ConversationStore.allForUser(CurrentUserScope.id()).filter(CurrentUserScope::accepts).forEach {
@@ -453,6 +463,11 @@ fun SettingsCategoryScreen(
         enabled = enabled,
         callStyleEnabled = callStyleEnabled,
         replyEnabled = replyEnabled,
+        shizukuReplyEnabled = shizukuReplyEnabled,
+        shizukuAvailability = ShizukuReplyBridge.availability,
+        shizukuProbeBusy = ShizukuReplyBridge.probeBusy,
+        shizukuProbeSummary = ShizukuReplyBridge.probeSummary,
+        shizukuLastReplySummary = ShizukuReplyBridge.lastReplySummary,
         androidAutoCompatMode = androidAutoCompatMode,
         groupEnabled = groupEnabled,
         keepAliveEnabled = keepAliveEnabled,
@@ -476,6 +491,29 @@ fun SettingsCategoryScreen(
             Prefs.setCallStyleEnabled(context, it)
         },
         setReplyEnabled = { replyEnabled = it; Prefs.setReplyEnabled(context, it); repostConversations() },
+        setShizukuReplyEnabled = { requested ->
+            shizukuReplyEnabled = requested
+            Prefs.setShizukuReplyEnabled(context, requested)
+            if (requested) {
+                val status = ShizukuReplyBridge.refreshStatus(context)
+                if (status == ShizukuAvailability.PERMISSION_DENIED) {
+                    ShizukuReplyBridge.requestPermission(context)
+                }
+            }
+            repostConversations()
+        },
+        authorizeShizuku = {
+            val status = ShizukuReplyBridge.refreshStatus(context)
+            when (status) {
+                ShizukuAvailability.PERMISSION_DENIED -> ShizukuReplyBridge.requestPermission(context)
+                ShizukuAvailability.READY -> Toast.makeText(context, "Shizuku 已授权就绪", Toast.LENGTH_SHORT).show()
+                ShizukuAvailability.NOT_INSTALLED -> Toast.makeText(context, "请先安装并启动 Shizuku", Toast.LENGTH_LONG).show()
+                ShizukuAvailability.NOT_RUNNING -> Toast.makeText(context, "请先在 Shizuku 中通过无线调试启动服务", Toast.LENGTH_LONG).show()
+            }
+        },
+        probeShizuku = {
+            ShizukuReplyBridge.runProbe(context)
+        },
         setAndroidAutoCompatMode = { mode ->
             androidAutoCompatMode = mode
             Prefs.setAndroidAutoCompatMode(context, mode)
@@ -1030,6 +1068,45 @@ private fun CoreSection(state: SettingsUiState, actions: SettingsActions) {
                 )
             }
         }
+
+        Column {
+            SettingsGroupHeader("Shizuku 后台无感回复（实验）")
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsSwitchTile(
+                    title = "启用 Shizuku 通知栏回复",
+                    description = "通过后台隐形虚拟屏 + UiAutomation 发送回复，不切主屏；仅对已完成直达学习的会话生效",
+                    checked = state.shizukuReplyEnabled,
+                    shape = settingsGroupItemShape(0, 3),
+                    onCheckedChange = actions.setShizukuReplyEnabled,
+                )
+                SettingsActionTile(
+                    title = "Shizuku 权限状态：${state.shizukuAvailability.label}",
+                    summary = when (state.shizukuAvailability) {
+                        ShizukuAvailability.READY -> "已授权，可直接测试或使用通知栏回复"
+                        ShizukuAvailability.PERMISSION_DENIED -> "点击弹出 Shizuku 授权框"
+                        ShizukuAvailability.NOT_RUNNING -> "请先在 Shizuku 中通过无线调试启动"
+                        ShizukuAvailability.NOT_INSTALLED -> "请先安装并激活 Shizuku"
+                    },
+                    shape = settingsGroupItemShape(1, 3),
+                    onClick = actions.authorizeShizuku,
+                )
+                SettingsActionTile(
+                    title = if (state.shizukuProbeBusy) "正在探测后台虚拟屏…" else "环境自检（测试隐形虚拟屏）",
+                    summary = buildString {
+                        append(state.shizukuProbeSummary)
+                        if (state.shizukuLastReplySummary.isNotBlank()) {
+                            append("\n")
+                            append(state.shizukuLastReplySummary)
+                        }
+                    },
+                    shape = settingsGroupItemShape(2, 3),
+                    enabled = !state.shizukuProbeBusy,
+                    onClick = actions.probeShizuku,
+                )
+            }
+        }
+
+        SettingsFootnote("实验性功能（默认关闭）：需开启「气泡聊天与学习」完成会话直达学习且保持 Shizuku 运行。发送前会严格校验会话标题，若微信正在主屏前台显示或处于锁屏息屏状态会自动跳过。")
 
         Column {
             SettingsGroupHeader("Android Auto 兼容动作（模拟）")

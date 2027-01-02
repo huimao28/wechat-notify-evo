@@ -6,7 +6,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.widget.Toast
 
 /**
  * Handles actions on evolved notifications. All intents are explicit and
@@ -20,6 +23,7 @@ class EvolutionActionReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_REPLY = "com.huimao.wechatnotifyevo.ACTION_REPLY"
+        const val ACTION_SHIZUKU_REPLY = "com.huimao.wechatnotifyevo.ACTION_SHIZUKU_REPLY"
         const val ACTION_MARK_READ = "com.huimao.wechatnotifyevo.ACTION_MARK_READ"
         const val ACTION_DELETE = "com.huimao.wechatnotifyevo.ACTION_DELETE"
         const val EXTRA_NID = "nid"
@@ -37,8 +41,56 @@ class EvolutionActionReceiver : BroadcastReceiver() {
         val conv = ConversationStore.get(nid, sourceUserId)?.takeIf(CurrentUserScope::accepts) ?: return
         when (intent.action) {
             ACTION_REPLY -> handleReply(context, intent, conv)
+            ACTION_SHIZUKU_REPLY -> handleShizukuReply(context, intent, conv)
             ACTION_MARK_READ -> handleMarkRead(context, intent, conv)
             ACTION_DELETE -> handleDelete(context, conv)
+        }
+    }
+
+    private fun handleShizukuReply(context: Context, intent: Intent, conv: Conversation) {
+        val results = RemoteInput.getResultsFromIntent(intent) ?: return
+        val input = results.getCharSequence(ShizukuReplyPolicy.REMOTE_INPUT_KEY)?.toString()
+            ?.takeIf { it.isNotBlank() } ?: return
+        val mainUser = conv.learnedMainUser?.takeIf { it.isNotBlank() } ?: run {
+            WeChatListenerService.repostConversation(context, conv, silent = true)
+            showToast(context, "该会话尚未完成直达学习，无法后台回复")
+            return
+        }
+        val appContext = context.applicationContext
+        val pendingResult = goAsync()
+        val nid = conv.nid
+        val sourceUserId = conv.sourceUserId
+        val expectedTitle = conv.title
+        ShizukuReplyBridge.sendReplyAsync(
+            context = appContext,
+            mainUser = mainUser,
+            expectedTitle = expectedTitle,
+            messageText = input,
+        ) { result ->
+            try {
+                val live = ConversationStore.get(nid, sourceUserId)
+                    ?.takeIf(CurrentUserScope::accepts)
+                if (result.ok) {
+                    if (live === conv) {
+                        conv.messages.add(ChatMessage(input, null, System.currentTimeMillis()))
+                        WeChatListenerService.repostConversation(appContext, conv, silent = true)
+                    }
+                } else {
+                    // Always repost silently so SystemUI clears the inline-reply spinner.
+                    if (live === conv) {
+                        WeChatListenerService.repostConversation(appContext, conv, silent = true)
+                    }
+                    showToast(appContext, "后台回复未发送：${result.detail}")
+                }
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    private fun showToast(context: Context, message: String) {
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show()
         }
     }
 

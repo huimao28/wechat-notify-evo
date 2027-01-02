@@ -232,13 +232,21 @@ object NotificationFactory {
         val replyEnabled = Prefs.isReplyEnabled(context)
         val replyIntent = conv.replyPendingIntent
         val replyInputs = conv.replyRemoteInputs
+        val hasRealReply = replyEnabled && replyIntent != null && replyInputs.isNotEmpty()
+        val useShizukuReply = ShizukuReplyPolicy.shouldAttachShizukuReply(
+            replyEnabled = replyEnabled,
+            shizukuReplyEnabled = Prefs.isShizukuReplyEnabled(context),
+            hasRealReply = hasRealReply,
+            learnedMainUser = conv.learnedMainUser,
+            shizukuReady = ShizukuReplyBridge.isReady(),
+        )
         val plan = AndroidAutoCompatPolicy.plan(
             enabled = Prefs.isAndroidAutoCompatActionsEnabled(context),
-            hasRealReply = replyEnabled && replyIntent != null && replyInputs.isNotEmpty(),
+            hasRealReply = hasRealReply,
             hasRealMarkRead = conv.readPendingIntent != null,
         )
-        when (plan.reply) {
-            CompatActionKind.REAL -> {
+        when {
+            plan.reply == CompatActionKind.REAL -> {
                 val actionBuilder = Notification.Action.Builder(
                     conv.replySourceAction?.getIcon()
                         ?: Icon.createWithResource(context, R.drawable.ic_stat_message),
@@ -254,7 +262,37 @@ object NotificationFactory {
                 }
                 builder.addAction(actionBuilder.build())
             }
-            CompatActionKind.SIMULATED -> if (replyEnabled) {
+            useShizukuReply -> {
+                val remoteInput = android.app.RemoteInput.Builder(
+                    ShizukuReplyPolicy.REMOTE_INPUT_KEY
+                ).setLabel(context.getString(R.string.action_reply)).build()
+                val shizukuPi = PendingIntent.getBroadcast(
+                    context,
+                    conv.nid,
+                    Intent(context, EvolutionActionReceiver::class.java).apply {
+                        action = EvolutionActionReceiver.ACTION_SHIZUKU_REPLY
+                        data = Uri.Builder().scheme("wne-shizuku-reply")
+                            .authority(context.packageName)
+                            .appendPath(conv.sourceUserId.toString())
+                            .appendPath(conv.nid.toString())
+                            .appendPath(conv.routeToken)
+                            .build()
+                        putExtra(EvolutionActionReceiver.EXTRA_NID, conv.nid)
+                        putExtra(EvolutionActionReceiver.EXTRA_SOURCE_USER_ID, conv.sourceUserId)
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                )
+                val actionBuilder = Notification.Action.Builder(
+                    Icon.createWithResource(context, R.drawable.ic_stat_message),
+                    context.getString(R.string.action_reply),
+                    shizukuPi,
+                ).addRemoteInput(remoteInput).setAllowGeneratedReplies(true)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    actionBuilder.setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY)
+                }
+                builder.addAction(actionBuilder.build())
+            }
+            plan.reply == CompatActionKind.SIMULATED -> if (replyEnabled) {
                 val remoteInput = android.app.RemoteInput.Builder(
                     AndroidAutoCompatPolicy.REMOTE_INPUT_RESULT_KEY
                 ).setLabel(context.getString(R.string.action_reply_simulated)).build()
@@ -278,7 +316,7 @@ object NotificationFactory {
                 }
                 builder.addAction(actionBuilder.build())
             }
-            CompatActionKind.NONE -> Unit
+            else -> Unit
         }
 
         when (plan.markRead) {

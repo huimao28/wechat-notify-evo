@@ -3,7 +3,7 @@ name: Signed Test APK
 on:
   workflow_dispatch:
   push:
-    branches: ["ai-interface-dual-page"]
+    branches: ["ai-interface-dual-page", "feat/shizuku-inline-reply"]
 
 permissions:
   contents: read

@@ -394,6 +394,7 @@ class WeChatListenerService : NotificationListenerService() {
         // A listener connection is system-originated; all optional restoration
         // still goes through the coordinator and remains preference-gated.
         KeepAliveCoordinator.restoreIfEnabled(this)
+        ShizukuReplyBridge.ensureListenersRegistered()
     }
 
     private fun seedOwnBubbleStates() {

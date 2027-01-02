@@ -23,3 +23,12 @@
 -keep class * extends androidx.lifecycle.AndroidViewModel {
     <init>(...);
 }
+
+# Shizuku UserService is instantiated reflectively in the remote shell process.
+-keep class com.huimao.wechatnotifyevo.ShizukuReplyUserService {
+    <init>(...);
+    public void destroy();
+}
+-keep class com.huimao.wechatnotifyevo.IShizukuReplyService$** { *; }
+-keep interface com.huimao.wechatnotifyevo.IShizukuReplyService { *; }
+
