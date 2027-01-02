@@ -135,6 +135,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             return ShizukuReplyPolicy.encodeError("INVALID_ARGS", "会话标识、标题或回复内容为空")
         }
 
+        val callStartedAt = SystemClock.elapsedRealtime()
         awaitPendingCleanup()
         val shellContext = resolveShellContext()
             ?: return ShizukuReplyPolicy.encodeError("NO_CONTEXT", "无法获取 shell Context")
@@ -173,6 +174,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 return ShizukuReplyPolicy.encodeError("LAUNCH_FAILED", launchResult.detail)
             }
 
+            val setupMs = SystemClock.elapsedRealtime() - callStartedAt
             val activeSession = uiSession
             val activeDisplay = virtualDisplay
             val activeReader = imageReader
@@ -186,6 +188,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 messageText = textToSend,
                 timeoutMs = effectiveTimeout,
                 initialLaunchTag = launchResult.detail,
+                setupMs = setupMs,
                 onCommit = {
                     cleanupHandedOff = true
                     schedulePostCommitCleanup(activeSession, activeDisplay, activeReader, displayId)
@@ -216,6 +219,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         messageText: String,
         timeoutMs: Long,
         initialLaunchTag: String,
+        setupMs: Long,
         onCommit: () -> Unit,
     ): String {
         val startedAt = SystemClock.elapsedRealtime()
@@ -226,19 +230,33 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         var sawWeChatWindow = false
         var firstWindowAt = 0L
         var titleMatchedOnce = false
+        var matchModeTag = "-"
+        var matchAt = 0L
+        var fillAt = 0L
         var relaunchCount = 0
         var lastRelaunchAt = 0L
+        var directFallbackTried = false
         var fillLenObserved = -1
+        var loopCount = 0
+        var maxVisited = 0
         var lastFrame: WeChatFrame? = null
-        val launchTrace = ArrayList<String>(3).apply { add(initialLaunchTag) }
+        val launchTrace = ArrayList<String>(4).apply { add(initialLaunchTag) }
 
         while (SystemClock.elapsedRealtime() < deadline) {
+            loopCount++
             val now = SystemClock.elapsedRealtime()
             val frame = readWeChatFrame(uiSession, displayId)
             if (frame == null) {
+                // If in-process startActivity didn't surface WeChat quickly, fall back to `am start` mode 0.
+                if (initialLaunchTag == "direct" && !directFallbackTried && now - startedAt >= 400L) {
+                    directFallbackTried = true
+                    val fbRes = launchWeChatViaAm(displayId, mainUser, mode = 0)
+                    launchTrace.add(if (fbRes.ok) "fb:${fbRes.detail}" else "fb:err")
+                }
                 SystemClock.sleep(POLL_INTERVAL_MS)
                 continue
             }
+            if (frame.visitedNodes > maxVisited) maxVisited = frame.visitedNodes
             if (!sawWeChatWindow) {
                 sawWeChatWindow = true
                 firstWindowAt = now
@@ -286,7 +304,11 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 SystemClock.sleep(POLL_INTERVAL_MS)
                 continue
             }
-            titleMatchedOnce = true
+            if (!titleMatchedOnce) {
+                titleMatchedOnce = true
+                matchAt = now - startedAt
+                matchModeTag = if (strictTitle) "S" else "F"
+            }
 
             val inputIdx = ShizukuReplyPolicy.findMessageInputIndex(
                 nodes = frame.snapshots,
@@ -327,6 +349,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 if (filled) {
                     inputFocused = true
                     textFilled = true
+                    fillAt = SystemClock.elapsedRealtime() - startedAt
                     SystemClock.sleep(POST_FILL_SETTLE_MS)
                     continue
                 }
@@ -371,6 +394,8 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             val sendSnap = frame.snapshots[sendIdx]
             val cx = (sendSnap.left + sendSnap.right) / 2f
             val cy = (sendSnap.top + sendSnap.bottom) / 2f
+            val winAt = if (firstWindowAt > 0L) firstWindowAt - startedAt else -1L
+            val timingNote = "setup=$setupMs, win=$winAt, match=$matchAt($matchModeTag), fill=$fillAt, loops=$loopCount, vis=$maxVisited, am=${launchTrace.joinToString("/")}"
 
             // Attempt 1: Accessibility ACTION_CLICK, then poll briefly until EditText clears.
             clickNodeOrParent(sendRaw)
@@ -378,7 +403,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 uiSession, displayId, messageText, effWidth, effHeight, POST_CLICK_VERIFY_MS
             )
             if (clickCommitted) {
-                return finishCommittedSend(displayId, "a11y_click", startedAt, fillLenObserved, onCommit)
+                return finishCommittedSend(displayId, "a11y_click", startedAt, fillLenObserved, timingNote, onCommit)
             }
 
             // Attempt 2: Direct MotionEvent touch injection targeting virtual displayId.
@@ -387,7 +412,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 uiSession, displayId, messageText, effWidth, effHeight, POST_TAP_VERIFY_MS
             )
             if (motionCommitted) {
-                return finishCommittedSend(displayId, "motion_tap", startedAt, fillLenObserved, onCommit)
+                return finishCommittedSend(displayId, "motion_tap", startedAt, fillLenObserved, timingNote, onCommit)
             }
 
             // Attempt 3: `input -d <displayId> tap <x> <y>` shell fallback.
@@ -396,7 +421,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 uiSession, displayId, messageText, effWidth, effHeight, POST_TAP_VERIFY_MS
             )
             if (shellCommitted) {
-                return finishCommittedSend(displayId, "shell_tap", startedAt, fillLenObserved, onCommit)
+                return finishCommittedSend(displayId, "shell_tap", startedAt, fillLenObserved, timingNote, onCommit)
             }
 
             val elapsed = SystemClock.elapsedRealtime() - startedAt
@@ -543,13 +568,14 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         via: String,
         startedAt: Long,
         fillLen: Int,
+        timingNote: String,
         onCommit: () -> Unit,
     ): String {
         val elapsed = SystemClock.elapsedRealtime() - startedAt
         // Return OK immediately so the notification spinner clears right away, while WeChat
         // finishes NetSceneSendMsg and the invisible VirtualDisplay tears down asynchronously.
         onCommit()
-        return ShizukuReplyPolicy.encodeOk("disp=$displayId, via=$via, fill=$fillLen->0, ms=$elapsed")
+        return ShizukuReplyPolicy.encodeOk("disp=$displayId, via=$via, fill=$fillLen->0, ms=$elapsed [$timingNote]")
     }
 
     private fun schedulePostCommitCleanup(
@@ -581,8 +607,9 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             val up = KeyEvent(now, now + 20L, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0).apply {
                 setEventDisplayId(this, displayId)
             }
-            val dOk = uiSession.injectInputEvent(down, true)
-            val uOk = uiSession.injectInputEvent(up, true)
+            val dOk = uiSession.injectInputEvent(down, false)
+            SystemClock.sleep(20L)
+            val uOk = uiSession.injectInputEvent(up, false)
             dOk && uOk
         }.getOrDefault(false)
         if (!injected) {
@@ -622,9 +649,9 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             setEventDisplayId(this, displayId)
         }
         try {
-            val dOk = uiSession.injectInputEvent(down, true)
+            val dOk = uiSession.injectInputEvent(down, false)
             SystemClock.sleep(35L)
-            val uOk = uiSession.injectInputEvent(up, true)
+            val uOk = uiSession.injectInputEvent(up, false)
             dOk && uOk
         } finally {
             down.recycle()
@@ -749,6 +776,14 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 return LaunchResult(true, "direct")
             }
         }
+        return launchWeChatViaAm(displayId, mainUser, mode)
+    }
+
+    private fun launchWeChatViaAm(
+        displayId: Int,
+        mainUser: String,
+        mode: Int,
+    ): LaunchResult {
         // Use ProcessBuilder argument array directly (no shell string parsing) so mainUser cannot inject commands.
         // Mode 0 omits ACTION_MAIN/CATEGORY_LAUNCHER so ActivityStarter delivers onNewIntent(Main_User)
         // instead of short-circuiting to START_TASK_TO_FRONT and dropping extras.
@@ -965,42 +1000,47 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
     }
 
     private fun connectUiAutomation(shellContext: Context): UiAutomationSession {
-        val thread = HandlerThread("WneShizukuUiAuto").apply { start() }
-        try {
-            val connClass = Class.forName("android.app.UiAutomationConnection")
-            val iConnClass = Class.forName("android.app.IUiAutomationConnection")
-            val connection = connClass.getDeclaredConstructor().newInstance()
+        var lastError: Throwable? = null
+        for (attempt in 0..1) {
+            val thread = HandlerThread("WneShizukuUiAuto").apply { start() }
+            var uiAutomation: UiAutomation? = null
+            try {
+                val connClass = Class.forName("android.app.UiAutomationConnection")
+                val iConnClass = Class.forName("android.app.IUiAutomationConnection")
+                val connection = connClass.getDeclaredConstructor().newInstance()
 
-            val uiAutomation = instantiateUiAutomation(shellContext, thread.looper, iConnClass, connection)
-            // Always pass FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES so we never disable TalkBack or user services.
-            val connected = runCatching {
-                val m = UiAutomation::class.java.getMethod("connect", Int::class.javaPrimitiveType)
-                m.invoke(uiAutomation, UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
-                true
-            }.getOrElse {
-                val m = UiAutomation::class.java.getMethod("connect")
-                m.invoke(uiAutomation)
-                true
-            }
-            if (!connected) throw IllegalStateException("UiAutomation connect failed")
+                uiAutomation = instantiateUiAutomation(shellContext, thread.looper, iConnClass, connection)
+                // Always pass FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES so we never disable TalkBack or user services.
+                val connected = runCatching {
+                    val m = UiAutomation::class.java.getMethod("connect", Int::class.javaPrimitiveType)
+                    m.invoke(uiAutomation, UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+                    true
+                }.getOrElse {
+                    val m = UiAutomation::class.java.getMethod("connect")
+                    m.invoke(uiAutomation)
+                    true
+                }
+                if (!connected) throw IllegalStateException("UiAutomation connect failed")
 
-            runCatching {
                 val info = uiAutomation.serviceInfo
-                if (info != null) {
-                    // Include not-important views because WeChat 8.0.80's chat ActionBar title TextView
-                    // can be marked not-important-for-accessibility; collectNodes skips empty containers
-                    // and traverses up to MAX_VISIT_NODES so ChattingUIFragment is never truncated.
-                    info.flags = info.flags or
-                        android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
-                        android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
-                    uiAutomation.serviceInfo = info
+                    ?: throw IllegalStateException("UiAutomation connected with null serviceInfo")
+                info.flags = info.flags or
+                    android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                    android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                uiAutomation.serviceInfo = info
+                return UiAutomationSession(thread, uiAutomation)
+            } catch (t: Throwable) {
+                lastError = t
+                runCatching {
+                    uiAutomation?.let { it.javaClass.getMethod("disconnect").invoke(it) }
+                }
+                runCatching { thread.quitSafely() }
+                if (attempt == 0) {
+                    SystemClock.sleep(180L)
                 }
             }
-            return UiAutomationSession(thread, uiAutomation)
-        } catch (t: Throwable) {
-            runCatching { thread.quitSafely() }
-            throw t
         }
+        throw lastError ?: IllegalStateException("UiAutomation connect failed")
     }
 
     private fun instantiateUiAutomation(
