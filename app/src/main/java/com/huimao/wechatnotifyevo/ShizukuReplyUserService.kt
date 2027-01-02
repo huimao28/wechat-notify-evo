@@ -1021,8 +1021,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 val info = uiAutomation.serviceInfo
                     ?: throw IllegalStateException("UiAutomation connected with null serviceInfo")
                 info.flags = info.flags or
-                    android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
-                    android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                    android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
                 uiAutomation.serviceInfo = info
                 return UiAutomationSession(thread, uiAutomation)
             } catch (t: Throwable) {
@@ -1094,20 +1093,20 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         private const val WECHAT_LAUNCHER_CLASS = "com.tencent.mm.ui.LauncherUI"
         private const val VIRTUAL_DISPLAY_NAME = "wne_bg_reply"
         private const val FLAG_DISPLAY_TRUSTED = 1 shl 7 // Display.FLAG_TRUSTED
-        private const val POLL_INTERVAL_MS = 60L
-        private const val VERIFY_POLL_MS = 60L
+        private const val POLL_INTERVAL_MS = 35L
+        private const val VERIFY_POLL_MS = 35L
         private const val RELAUNCH_FIRST_DELAY_MS = 850L
         private const val RELAUNCH_RETRY_INTERVAL_MS = 1_500L
         private const val MAX_RELAUNCH_ATTEMPTS = 2
-        private const val POST_FOCUS_SETTLE_MS = 120L
-        private const val POST_FILL_SETTLE_MS = 90L
-        private const val POST_CLICK_VERIFY_MS = 260L
-        private const val POST_TAP_VERIFY_MS = 300L
+        private const val POST_FOCUS_SETTLE_MS = 100L
+        private const val POST_FILL_SETTLE_MS = 45L
+        private const val POST_CLICK_VERIFY_MS = 220L
+        private const val POST_TAP_VERIFY_MS = 280L
         private const val POST_COMMIT_SETTLE_MS = 850L
         private const val POST_BACK_WAIT_MS = 100L
         private const val MAX_NODES_PER_TICK = 2_500
         private const val MAX_VISIT_NODES = 6_000
-        private const val SOFT_MATCH_SETTLE_MS = 150L
+        private const val SOFT_MATCH_SETTLE_MS = 40L
 
         private fun ensureHiddenApiBypass() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
