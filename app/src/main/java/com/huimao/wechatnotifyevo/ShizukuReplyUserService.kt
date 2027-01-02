@@ -66,13 +66,15 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         var virtualDisplay: VirtualDisplay? = null
         var uiSession: UiAutomationSession? = null
         return try {
+            val dm = instantiateDisplayManager(shellContext)
+            val spec = resolveTargetDisplaySpec(dm)
             imageReader = ImageReader.newInstance(
-                ShizukuReplyPolicy.DISPLAY_WIDTH,
-                ShizukuReplyPolicy.DISPLAY_HEIGHT,
+                spec.width,
+                spec.height,
                 PixelFormat.RGBA_8888,
                 2,
             )
-            val created = createInvisibleVirtualDisplay(shellContext, imageReader)
+            val created = createInvisibleVirtualDisplay(dm, spec, imageReader)
             virtualDisplay = created.display
             val displayId = virtualDisplay.display.displayId
             val displayFlags = virtualDisplay.display.flags
@@ -83,7 +85,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             val displayCount = allDisplays.size()
 
             ShizukuReplyPolicy.encodeOk(
-                "uid=$uid, displayId=$displayId, trusted=$isTrusted, reqFlags=0x${created.usedFlags.toString(16)}, a11yDisplays=$displayCount"
+                "uid=$uid, displayId=$displayId(${spec.width}x${spec.height}@${spec.dpi}), trusted=$isTrusted, reqFlags=0x${created.usedFlags.toString(16)}, a11yDisplays=$displayCount"
             )
         } catch (t: Throwable) {
             Log.w(TAG, "probeVirtualDisplay failed: ${t.javaClass.simpleName}: ${t.message}")
@@ -133,17 +135,19 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 )
             }
 
+            val dm = instantiateDisplayManager(shellContext)
+            val spec = resolveTargetDisplaySpec(dm)
             imageReader = ImageReader.newInstance(
-                ShizukuReplyPolicy.DISPLAY_WIDTH,
-                ShizukuReplyPolicy.DISPLAY_HEIGHT,
+                spec.width,
+                spec.height,
                 PixelFormat.RGBA_8888,
                 2,
             )
-            val created = createInvisibleVirtualDisplay(shellContext, imageReader)
+            val created = createInvisibleVirtualDisplay(dm, spec, imageReader)
             virtualDisplay = created.display
             val displayId = virtualDisplay.display.displayId
 
-            val launchResult = launchWeChatOnDisplay(displayId, targetUser)
+            val launchResult = launchWeChatOnDisplay(displayId, targetUser, clearTop = false)
             if (!launchResult.ok) {
                 return ShizukuReplyPolicy.encodeError("LAUNCH_FAILED", launchResult.detail)
             }
@@ -151,6 +155,8 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             executeReplyStateMachine(
                 uiSession = uiSession,
                 displayId = displayId,
+                spec = spec,
+                mainUser = targetUser,
                 expectedTitle = targetTitle,
                 messageText = textToSend,
                 timeoutMs = effectiveTimeout,
@@ -171,6 +177,8 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
     private fun executeReplyStateMachine(
         uiSession: UiAutomationSession,
         displayId: Int,
+        spec: DisplaySpec,
+        mainUser: String,
         expectedTitle: String,
         messageText: String,
         timeoutMs: Long,
@@ -181,23 +189,48 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         var inputFocused = false
         var textFilled = false
         var sawWeChatWindow = false
+        var firstWindowAt = 0L
         var titleMatchedOnce = false
+        var relaunchCount = 0
+        var lastRelaunchAt = 0L
         var fillLenObserved = -1
+        var lastFrame: WeChatFrame? = null
 
         while (SystemClock.elapsedRealtime() < deadline) {
+            val now = SystemClock.elapsedRealtime()
             val frame = readWeChatFrame(uiSession, displayId)
             if (frame == null) {
                 SystemClock.sleep(POLL_INTERVAL_MS)
                 continue
             }
-            sawWeChatWindow = true
+            if (!sawWeChatWindow) {
+                sawWeChatWindow = true
+                firstWindowAt = now
+            }
+            lastFrame = frame
+
+            val effWidth = maxOf(spec.width, frame.windowBounds.right)
+            val effHeight = maxOf(spec.height, frame.windowBounds.bottom)
 
             val titleMatches = ShizukuReplyPolicy.hasMatchingChatTitle(
                 nodes = frame.snapshots,
                 expectedTitle = expectedTitle,
-                displayHeight = ShizukuReplyPolicy.DISPLAY_HEIGHT,
+                displayHeight = effHeight,
+                displayWidth = effWidth,
             )
             if (!titleMatches) {
+                // If WeChat migrated to the virtual display onto the home tab or a different chat,
+                // re-deliver Main_User while LauncherUI is already resident on displayId.
+                val sinceFirstWindow = now - firstWindowAt
+                val sinceLastRelaunch = now - lastRelaunchAt
+                if (relaunchCount < MAX_RELAUNCH_ATTEMPTS &&
+                    sinceFirstWindow >= RELAUNCH_FIRST_DELAY_MS &&
+                    (relaunchCount == 0 || sinceLastRelaunch >= RELAUNCH_RETRY_INTERVAL_MS)
+                ) {
+                    launchWeChatOnDisplay(displayId, mainUser, clearTop = true)
+                    relaunchCount++
+                    lastRelaunchAt = now
+                }
                 SystemClock.sleep(POLL_INTERVAL_MS)
                 continue
             }
@@ -205,13 +238,15 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
 
             val inputIdx = ShizukuReplyPolicy.findMessageInputIndex(
                 nodes = frame.snapshots,
-                displayHeight = ShizukuReplyPolicy.DISPLAY_HEIGHT,
+                displayHeight = effHeight,
+                displayWidth = effWidth,
             )
             if (inputIdx == null) {
                 if (!keyboardToggleClicked) {
                     val switchIdx = ShizukuReplyPolicy.findKeyboardSwitchIndex(
                         nodes = frame.snapshots,
-                        displayHeight = ShizukuReplyPolicy.DISPLAY_HEIGHT,
+                        displayHeight = effHeight,
+                        displayWidth = effWidth,
                     )
                     if (switchIdx != null) {
                         val switchSnap = frame.snapshots[switchIdx]
@@ -262,8 +297,8 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             fillLenObserved = inputSnap.text?.length ?: 0
             val sendIdx = ShizukuReplyPolicy.findSendButtonIndex(
                 nodes = frame.snapshots,
-                displayWidth = ShizukuReplyPolicy.DISPLAY_WIDTH,
-                displayHeight = ShizukuReplyPolicy.DISPLAY_HEIGHT,
+                displayWidth = effWidth,
+                displayHeight = effHeight,
                 inputNode = inputSnap,
             )
             if (sendIdx == null) {
@@ -289,8 +324,8 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             clickNodeOrParent(sendRaw)
             SystemClock.sleep(POST_CLICK_VERIFY_MS)
             val afterClick = readWeChatFrame(uiSession, displayId)
-            val afterClickLen = afterClick?.let { currentInputLength(it.snapshots) } ?: -1
-            if (afterClick != null && ShizukuReplyPolicy.isReplyCommitted(afterClick.snapshots, messageText)) {
+            val afterClickLen = afterClick?.let { currentInputLength(it.snapshots, effWidth, effHeight) } ?: -1
+            if (afterClick != null && ShizukuReplyPolicy.isReplyCommitted(afterClick.snapshots, messageText, effWidth, effHeight)) {
                 return finishCommittedSend(displayId, "a11y_click", startedAt, fillLenObserved)
             }
 
@@ -298,8 +333,8 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             injectMotionTapOnDisplay(uiSession, displayId, cx, cy)
             SystemClock.sleep(POST_TAP_VERIFY_MS)
             val afterMotion = readWeChatFrame(uiSession, displayId)
-            val afterMotionLen = afterMotion?.let { currentInputLength(it.snapshots) } ?: -1
-            if (afterMotion != null && ShizukuReplyPolicy.isReplyCommitted(afterMotion.snapshots, messageText)) {
+            val afterMotionLen = afterMotion?.let { currentInputLength(it.snapshots, effWidth, effHeight) } ?: -1
+            if (afterMotion != null && ShizukuReplyPolicy.isReplyCommitted(afterMotion.snapshots, messageText, effWidth, effHeight)) {
                 return finishCommittedSend(displayId, "motion_tap", startedAt, fillLenObserved)
             }
 
@@ -307,8 +342,8 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             shellTapOnDisplay(displayId, cx.toInt(), cy.toInt())
             SystemClock.sleep(POST_TAP_VERIFY_MS)
             val afterShell = readWeChatFrame(uiSession, displayId)
-            val afterShellLen = afterShell?.let { currentInputLength(it.snapshots) } ?: -1
-            if (afterShell != null && ShizukuReplyPolicy.isReplyCommitted(afterShell.snapshots, messageText)) {
+            val afterShellLen = afterShell?.let { currentInputLength(it.snapshots, effWidth, effHeight) } ?: -1
+            if (afterShell != null && ShizukuReplyPolicy.isReplyCommitted(afterShell.snapshots, messageText, effWidth, effHeight)) {
                 return finishCommittedSend(displayId, "shell_tap", startedAt, fillLenObserved)
             }
 
@@ -320,50 +355,83 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         }
 
         val elapsed = SystemClock.elapsedRealtime() - startedAt
+        val diag = buildFrameDiagnostic(lastFrame, spec, expectedTitle, relaunchCount)
         return when {
             !sawWeChatWindow -> ShizukuReplyPolicy.encodeError(
                 "NO_WECHAT_WINDOW",
-                "虚拟屏未出现微信窗口 (disp=$displayId, ms=$elapsed)",
+                "虚拟屏未出现微信窗口 (disp=$displayId(${spec.width}x${spec.height}@${spec.dpi}), ms=$elapsed)",
             )
             !titleMatchedOnce -> ShizukuReplyPolicy.encodeError(
                 "TITLE_MISMATCH",
-                "未匹配到目标会话标题，已安全中止 (disp=$displayId, ms=$elapsed)",
+                "未匹配到目标会话标题，已安全中止 (disp=$displayId, ms=$elapsed, $diag)",
             )
             !textFilled -> ShizukuReplyPolicy.encodeError(
                 "NO_INPUT_BOX",
-                "未找到聊天输入框 (disp=$displayId, ms=$elapsed)",
+                "未找到聊天输入框 (disp=$displayId, ms=$elapsed, $diag)",
             )
             else -> ShizukuReplyPolicy.encodeError(
                 "NO_SEND_BUTTON",
-                "已填文本(len=$fillLenObserved)但未找到输入框右侧发送按钮 (disp=$displayId, ms=$elapsed)",
+                "已填文本(len=$fillLenObserved)但未找到输入框右侧发送按钮 (disp=$displayId, ms=$elapsed, $diag)",
             )
         }
+    }
+
+    private fun buildFrameDiagnostic(
+        frame: WeChatFrame?,
+        spec: DisplaySpec,
+        expectedTitle: String,
+        relaunchCount: Int,
+    ): String {
+        if (frame == null) return "noFrame"
+        val snaps = frame.snapshots
+        val visCount = snaps.count { it.visibleToUser }
+        val effW = maxOf(spec.width, frame.windowBounds.right)
+        val effH = maxOf(spec.height, frame.windowBounds.bottom)
+        val maxTop = (effH * 0.24f).toInt()
+        val topTextNodes = snaps.filter {
+            it.top in 0..maxTop && it.bottom > it.top &&
+                (!it.text.isNullOrBlank() || !it.contentDescription.isNullOrBlank())
+        }
+        val hasInput = ShizukuReplyPolicy.findMessageInputIndex(snaps, effH, effW) != null
+        val matchAny = ShizukuReplyPolicy.hasMatchingTitleAnywhere(snaps, expectedTitle)
+        val expLen = ShizukuReplyPolicy.normalizeTitle(expectedTitle).length
+        val wb = frame.windowBounds
+        return "nodes=${snaps.size}/vis=$visCount, expLen=$expLen, top=${topTextNodes.size}, in=$hasInput, any=$matchAny, rl=$relaunchCount, win=[${wb.left},${wb.top},${wb.right},${wb.bottom}], spec=${spec.width}x${spec.height}@${spec.dpi}"
     }
 
     private data class WeChatFrame(
         val rawNodes: List<AccessibilityNodeInfo>,
         val snapshots: List<ShizukuReplyPolicy.NodeSnapshot>,
+        val windowBounds: Rect,
     )
 
     private fun readWeChatFrame(uiSession: UiAutomationSession, displayId: Int): WeChatFrame? {
         uiSession.clearCacheQuietly()
         val windows = uiSession.windowsForDisplay(displayId)
-        val wechatRoots = windows
-            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-            .mapNotNull { it.root }
-            .filter { it.packageName?.toString() == WECHAT_PACKAGE }
-        if (wechatRoots.isEmpty()) return null
+        val wechatWindows = windows.filter { w ->
+            w.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                w.root?.packageName?.toString() == WECHAT_PACKAGE
+        }
+        if (wechatWindows.isEmpty()) return null
 
+        val bounds = Rect()
         val rawNodes = ArrayList<AccessibilityNodeInfo>(128)
         val snapshots = ArrayList<ShizukuReplyPolicy.NodeSnapshot>(128)
-        for (root in wechatRoots) {
-            collectNodes(root, rawNodes, snapshots)
+        for (w in wechatWindows) {
+            val wb = Rect()
+            w.getBoundsInScreen(wb)
+            bounds.union(wb)
+            collectNodes(w.root, rawNodes, snapshots)
         }
-        return WeChatFrame(rawNodes, snapshots)
+        return WeChatFrame(rawNodes, snapshots, bounds)
     }
 
-    private fun currentInputLength(snapshots: List<ShizukuReplyPolicy.NodeSnapshot>): Int {
-        val idx = ShizukuReplyPolicy.findMessageInputIndex(snapshots, ShizukuReplyPolicy.DISPLAY_HEIGHT)
+    private fun currentInputLength(
+        snapshots: List<ShizukuReplyPolicy.NodeSnapshot>,
+        displayWidth: Int,
+        displayHeight: Int,
+    ): Int {
+        val idx = ShizukuReplyPolicy.findMessageInputIndex(snapshots, displayHeight, displayWidth)
             ?: return -1
         return snapshots[idx].text?.length ?: 0
     }
@@ -495,8 +563,13 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
 
     private data class LaunchResult(val ok: Boolean, val detail: String)
 
-    private fun launchWeChatOnDisplay(displayId: Int, mainUser: String): LaunchResult {
+    private fun launchWeChatOnDisplay(
+        displayId: Int,
+        mainUser: String,
+        clearTop: Boolean,
+    ): LaunchResult {
         // Use ProcessBuilder argument array directly (no shell string parsing) so mainUser cannot inject commands.
+        val flagsHex = if (clearTop) "0x34000000" else "0x10000000"
         val cmd = listOf(
             "am",
             "start",
@@ -515,7 +588,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             "Intro_Is_Muti_Talker",
             "false",
             "-f",
-            "0x34000000",
+            flagsHex,
         )
         return runShellCommand(cmd, 3_500L)
     }
@@ -544,23 +617,56 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         }
     }
 
+    private data class DisplaySpec(val width: Int, val height: Int, val dpi: Int)
+
     private data class CreatedVirtualDisplay(val display: VirtualDisplay, val usedFlags: Int)
 
-    private fun createInvisibleVirtualDisplay(
-        shellContext: Context,
-        imageReader: ImageReader,
-    ): CreatedVirtualDisplay {
+    private fun instantiateDisplayManager(shellContext: Context): DisplayManager {
         val ctor = DisplayManager::class.java.getDeclaredConstructor(Context::class.java)
         ctor.isAccessible = true
-        val dm = ctor.newInstance(shellContext)
+        return ctor.newInstance(shellContext)
+    }
+
+    /**
+     * Match Display 0's portrait dimensions and densityDpi so moving WeChat's singleTask
+     * LauncherUI onto the virtual display does not trigger a density/screen-size recreation
+     * that could drop Main_User and land on the home tab.
+     */
+    private fun resolveTargetDisplaySpec(dm: DisplayManager): DisplaySpec {
+        val fallback = DisplaySpec(
+            ShizukuReplyPolicy.DISPLAY_WIDTH,
+            ShizukuReplyPolicy.DISPLAY_HEIGHT,
+            ShizukuReplyPolicy.DISPLAY_DPI,
+        )
+        return runCatching {
+            val mainDisplay = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY) ?: return fallback
+            val metrics = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION")
+            mainDisplay.getRealMetrics(metrics)
+            val w = metrics.widthPixels
+            val h = metrics.heightPixels
+            val dpi = metrics.densityDpi
+            if (w in 480..2160 && h in 800..4096 && dpi in 160..800) {
+                if (w <= h) DisplaySpec(w, h, dpi) else DisplaySpec(h, w, dpi)
+            } else {
+                fallback
+            }
+        }.getOrDefault(fallback)
+    }
+
+    private fun createInvisibleVirtualDisplay(
+        dm: DisplayManager,
+        spec: DisplaySpec,
+        imageReader: ImageReader,
+    ): CreatedVirtualDisplay {
         var lastError: Throwable? = null
         for (flags in ShizukuReplyPolicy.virtualDisplayFlagCandidates(Build.VERSION.SDK_INT)) {
             try {
                 val vd = dm.createVirtualDisplay(
                     VIRTUAL_DISPLAY_NAME,
-                    ShizukuReplyPolicy.DISPLAY_WIDTH,
-                    ShizukuReplyPolicy.DISPLAY_HEIGHT,
-                    ShizukuReplyPolicy.DISPLAY_DPI,
+                    spec.width,
+                    spec.height,
+                    spec.dpi,
                     imageReader.surface,
                     flags,
                 )
@@ -651,9 +757,11 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             runCatching {
                 val info = uiAutomation.serviceInfo
                 if (info != null) {
-                    info.flags = info.flags or
-                        android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
-                        android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                    // Omit FLAG_INCLUDE_NOT_IMPORTANT_VIEWS so hidden MainUI layout containers
+                    // inside LauncherUI do not bloat or truncate traversal before ChattingUIFragment.
+                    info.flags = (info.flags or
+                        android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) and
+                        android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS.inv()
                     uiAutomation.serviceInfo = info
                 }
             }
@@ -688,13 +796,16 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         private const val VIRTUAL_DISPLAY_NAME = "wne_bg_reply"
         private const val FLAG_DISPLAY_TRUSTED = 1 shl 7 // Display.FLAG_TRUSTED
         private const val POLL_INTERVAL_MS = 120L
+        private const val RELAUNCH_FIRST_DELAY_MS = 900L
+        private const val RELAUNCH_RETRY_INTERVAL_MS = 1_700L
+        private const val MAX_RELAUNCH_ATTEMPTS = 2
         private const val POST_FOCUS_SETTLE_MS = 160L
         private const val POST_FILL_SETTLE_MS = 220L
         private const val POST_CLICK_VERIFY_MS = 280L
         private const val POST_TAP_VERIFY_MS = 320L
         private const val POST_COMMIT_SETTLE_MS = 1_000L
         private const val POST_BACK_WAIT_MS = 150L
-        private const val MAX_NODES_PER_TICK = 400
+        private const val MAX_NODES_PER_TICK = 2_500
 
         private fun ensureHiddenApiBypass() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

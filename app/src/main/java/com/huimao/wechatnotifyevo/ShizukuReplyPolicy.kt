@@ -27,6 +27,7 @@ object ShizukuReplyPolicy {
 
     private val TRAILING_GROUP_COUNT = Regex("""[\s\u00A0]*[(（]\d+[)）]\s*$""")
     private val MULTI_SPACE = Regex("""\s+""")
+    private val INVISIBLE_MARKS = Regex("""[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]""")
 
     private val SEND_LABELS = setOf("发送", "发 送", "傳送", "传 送", "send")
     private val KEYBOARD_SWITCH_HINTS = listOf("切换到键盘", "切换键盘", "文字输入", "keyboard")
@@ -107,7 +108,8 @@ object ShizukuReplyPolicy {
 
     fun normalizeTitle(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
-        val collapsed = raw.trim().replace(MULTI_SPACE, " ")
+        val stripped = raw.replace(INVISIBLE_MARKS, "")
+        val collapsed = stripped.trim().replace(MULTI_SPACE, " ")
         return collapsed.replace(TRAILING_GROUP_COUNT, "").trim()
     }
 
@@ -116,37 +118,70 @@ object ShizukuReplyPolicy {
         if (expected.isEmpty()) return false
         val actual = normalizeTitle(candidate)
         if (actual.isEmpty()) return false
-        return actual == expected
+        if (actual == expected) return true
+        // Support ellipsized long group/contact titles in WeChat's top app bar (e.g. "很长的群聊名称…").
+        val prefix = when {
+            actual.endsWith("…") -> actual.dropLast(1).trim()
+            actual.endsWith("...") -> actual.dropLast(3).trim()
+            else -> null
+        }
+        return prefix != null && prefix.length >= 6 && expected.startsWith(prefix)
+    }
+
+    private fun effectiveNodeVisible(
+        node: NodeSnapshot,
+        anyVisibleInFrame: Boolean,
+        displayWidth: Int,
+        displayHeight: Int,
+    ): Boolean {
+        if (node.right <= node.left || node.bottom <= node.top) return false
+        if (anyVisibleInFrame) return node.visibleToUser
+        // Some OEM ROMs report isVisibleToUser=false for every node on an off-screen VirtualDisplay.
+        return node.left >= 0 && node.top >= 0 &&
+            node.right <= displayWidth + 16 && node.bottom <= displayHeight + 16
     }
 
     /**
      * Checks whether the WeChat chat top bar contains a visible text node matching expectedTitle.
-     * Strictly scoped to the top 22% of the virtual display so chat message bubbles cannot spoof it.
+     * Strictly scoped to the top 24% of the virtual display so chat message bubbles cannot spoof it.
      */
     fun hasMatchingChatTitle(
         nodes: List<NodeSnapshot>,
         expectedTitle: String,
         displayHeight: Int = DISPLAY_HEIGHT,
+        displayWidth: Int = DISPLAY_WIDTH,
     ): Boolean {
-        val maxTop = (displayHeight * 0.22f).toInt()
+        val anyVisible = nodes.any { it.visibleToUser }
+        val maxTop = (displayHeight * 0.24f).toInt()
         return nodes.any { node ->
-            node.visibleToUser &&
+            effectiveNodeVisible(node, anyVisible, displayWidth, displayHeight) &&
                 node.top in 0..maxTop &&
-                node.bottom > node.top &&
                 (titlesMatch(node.text, expectedTitle) || titlesMatch(node.contentDescription, expectedTitle))
         }
     }
 
-    /** Finds the bottom-bar message EditText on the chat screen. */
+    /**
+     * Checks whether expectedTitle appears anywhere in the node tree (for sanitized diagnostics only,
+     * never used to authorize sending).
+     */
+    fun hasMatchingTitleAnywhere(
+        nodes: List<NodeSnapshot>,
+        expectedTitle: String,
+    ): Boolean = nodes.any { node ->
+        titlesMatch(node.text, expectedTitle) || titlesMatch(node.contentDescription, expectedTitle)
+    }
+
+    /** Finds the bottom-bar message EditText on the chat screen (tolerating an open IME). */
     fun findMessageInputIndex(
         nodes: List<NodeSnapshot>,
         displayHeight: Int = DISPLAY_HEIGHT,
+        displayWidth: Int = DISPLAY_WIDTH,
     ): Int? {
-        val minTop = (displayHeight * 0.50f).toInt()
+        val anyVisible = nodes.any { it.visibleToUser }
+        val minTop = (displayHeight * 0.30f).toInt()
         val candidates = nodes.filter { node ->
-            node.visibleToUser &&
+            effectiveNodeVisible(node, anyVisible, displayWidth, displayHeight) &&
                 node.top >= minTop &&
-                node.bottom > node.top &&
                 (node.editable || node.className.endsWith("EditText"))
         }
         return candidates.maxByOrNull { it.bottom }?.index
@@ -156,10 +191,14 @@ object ShizukuReplyPolicy {
     fun findKeyboardSwitchIndex(
         nodes: List<NodeSnapshot>,
         displayHeight: Int = DISPLAY_HEIGHT,
+        displayWidth: Int = DISPLAY_WIDTH,
     ): Int? {
-        val minTop = (displayHeight * 0.70f).toInt()
+        val anyVisible = nodes.any { it.visibleToUser }
+        val minTop = (displayHeight * 0.60f).toInt()
         return nodes.firstOrNull { node ->
-            if (!node.visibleToUser || node.top < minTop || node.bottom <= node.top) return@firstOrNull false
+            if (!effectiveNodeVisible(node, anyVisible, displayWidth, displayHeight) || node.top < minTop) {
+                return@firstOrNull false
+            }
             val desc = node.contentDescription?.lowercase().orEmpty()
             val text = node.text?.lowercase().orEmpty()
             KEYBOARD_SWITCH_HINTS.any { hint -> desc.contains(hint) || text.contains(hint) }
@@ -177,16 +216,21 @@ object ShizukuReplyPolicy {
         displayHeight: Int = DISPLAY_HEIGHT,
         inputNode: NodeSnapshot? = null,
     ): Int? {
-        val minTop = (displayHeight * 0.50f).toInt()
+        val anyVisible = nodes.any { it.visibleToUser }
+        val minTop = (displayHeight * 0.30f).toInt()
         val minLeft = (displayWidth * 0.50f).toInt()
+        val verticalTol = maxOf(48, (displayHeight * 0.05f).toInt())
+        val horizTol = maxOf(36, (displayWidth * 0.06f).toInt())
         val candidates = nodes.filter { node ->
-            if (!node.visibleToUser || node.top < minTop || node.left < minLeft || node.bottom <= node.top) {
+            if (!effectiveNodeVisible(node, anyVisible, displayWidth, displayHeight) ||
+                node.top < minTop || node.left < minLeft
+            ) {
                 return@filter false
             }
             if (inputNode != null) {
-                val alignedRow = node.bottom >= inputNode.top - 48 &&
-                    node.top <= inputNode.bottom + 48 &&
-                    node.left >= inputNode.right - 36
+                val alignedRow = node.bottom >= inputNode.top - verticalTol &&
+                    node.top <= inputNode.bottom + verticalTol &&
+                    node.left >= inputNode.right - horizTol
                 if (!alignedRow) return@filter false
             }
             val textNorm = node.text?.trim()?.lowercase().orEmpty()
@@ -202,8 +246,8 @@ object ShizukuReplyPolicy {
 
     /**
      * Verifies whether WeChat actually consumed the outgoing text after clicking/tapping Send.
-     * Requires either the EditText text to be cleared (or no longer equal to messageText),
-     * OR the Send button next to the input box to disappear (swapped back to '+').
+     * Requires both the EditText text to be cleared (or no longer equal to messageText)
+     * AND the Send button next to the input box to disappear (swapped back to '+').
      */
     fun isReplyCommitted(
         nodes: List<NodeSnapshot>,
@@ -211,7 +255,7 @@ object ShizukuReplyPolicy {
         displayWidth: Int = DISPLAY_WIDTH,
         displayHeight: Int = DISPLAY_HEIGHT,
     ): Boolean {
-        val inputIdx = findMessageInputIndex(nodes, displayHeight) ?: return false
+        val inputIdx = findMessageInputIndex(nodes, displayHeight, displayWidth) ?: return false
         val inputNode = nodes[inputIdx]
         val currentText = inputNode.text.orEmpty()
         val sendIdx = findSendButtonIndex(nodes, displayWidth, displayHeight, inputNode)

@@ -167,4 +167,34 @@ class ShizukuReplyPolicyTest {
             )
         )
     }
+
+    @Test fun `titlesMatch strips bidi marks and supports long ellipsized titles`() {
+        assertTrue(ShizukuReplyPolicy.titlesMatch("\u200Ehuimao\u200F", "huimao"))
+        assertTrue(ShizukuReplyPolicy.titlesMatch("研发测试讨论核心群…", "研发测试讨论核心群聊总群"))
+        assertFalse(ShizukuReplyPolicy.titlesMatch("研发群…", "研发群聊总群"))
+    }
+
+    @Test fun `hasMatchingChatTitle falls back to bounds only when entire frame reports visible false`() {
+        val allInvisible = listOf(
+            node(0, text = "huimao", visible = false, left = 300, top = 120, right = 600, bottom = 190),
+        )
+        assertTrue(ShizukuReplyPolicy.hasMatchingChatTitle(allInvisible, "huimao", displayHeight = 2780, displayWidth = 1264))
+
+        val mixedVisibility = listOf(
+            node(0, text = "huimao", visible = false, left = 300, top = 120, right = 600, bottom = 190),
+            node(1, text = "微信", visible = true, left = 50, top = 120, right = 200, bottom = 190),
+        )
+        assertFalse(ShizukuReplyPolicy.hasMatchingChatTitle(mixedVisibility, "huimao", displayHeight = 2780, displayWidth = 1264))
+    }
+
+    @Test fun `high-res IME open keeps input and send button detectable`() {
+        val w = 1264
+        val h = 2780
+        // IME pushes EditText up to ~43% height (top = 1200)
+        val input = node(0, className = "android.widget.EditText", editable = true, left = 160, top = 1200, right = 940, bottom = 1320)
+        val send = node(1, className = "android.widget.Button", text = "发送", clickable = true, left = 980, top = 1210, right = 1220, bottom = 1310)
+        assertEquals(0, ShizukuReplyPolicy.findMessageInputIndex(listOf(input, send), displayHeight = h, displayWidth = w))
+        assertEquals(1, ShizukuReplyPolicy.findSendButtonIndex(listOf(input, send), displayWidth = w, displayHeight = h, inputNode = input))
+    }
 }
+
