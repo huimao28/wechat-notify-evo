@@ -6,7 +6,7 @@ package com.huimao.wechatnotifyevo
  */
 object ShizukuReplyPolicy {
     const val REMOTE_INPUT_KEY = "key_shizuku_reply"
-    const val DEFAULT_TIMEOUT_MS = 6_000L
+    const val DEFAULT_TIMEOUT_MS = 7_500L
     const val DISPLAY_WIDTH = 720
     const val DISPLAY_HEIGHT = 1280
     const val DISPLAY_DPI = 320
@@ -168,12 +168,14 @@ object ShizukuReplyPolicy {
 
     /**
      * Finds the bottom-right "发送" / "Send" button.
-     * Requires top >= 50% height and left >= 50% width so message bubbles containing "发送" are never clicked.
+     * When [inputNode] is provided, requires the Send button to sit in the same horizontal row
+     * to the right of the input box, eliminating any chance of clicking a chat message bubble.
      */
     fun findSendButtonIndex(
         nodes: List<NodeSnapshot>,
         displayWidth: Int = DISPLAY_WIDTH,
         displayHeight: Int = DISPLAY_HEIGHT,
+        inputNode: NodeSnapshot? = null,
     ): Int? {
         val minTop = (displayHeight * 0.50f).toInt()
         val minLeft = (displayWidth * 0.50f).toInt()
@@ -181,11 +183,40 @@ object ShizukuReplyPolicy {
             if (!node.visibleToUser || node.top < minTop || node.left < minLeft || node.bottom <= node.top) {
                 return@filter false
             }
+            if (inputNode != null) {
+                val alignedRow = node.bottom >= inputNode.top - 48 &&
+                    node.top <= inputNode.bottom + 48 &&
+                    node.left >= inputNode.right - 36
+                if (!alignedRow) return@filter false
+            }
             val textNorm = node.text?.trim()?.lowercase().orEmpty()
             val descNorm = node.contentDescription?.trim()?.lowercase().orEmpty()
             textNorm in SEND_LABELS || descNorm in SEND_LABELS
         }
-        return candidates.maxByOrNull { it.right }?.index
+        return candidates.sortedWith(
+            compareByDescending<NodeSnapshot> { it.className.endsWith("Button") }
+                .thenByDescending { it.clickable }
+                .thenByDescending { it.right }
+        ).firstOrNull()?.index
+    }
+
+    /**
+     * Verifies whether WeChat actually consumed the outgoing text after clicking/tapping Send.
+     * Requires either the EditText text to be cleared (or no longer equal to messageText),
+     * OR the Send button next to the input box to disappear (swapped back to '+').
+     */
+    fun isReplyCommitted(
+        nodes: List<NodeSnapshot>,
+        messageText: String,
+        displayWidth: Int = DISPLAY_WIDTH,
+        displayHeight: Int = DISPLAY_HEIGHT,
+    ): Boolean {
+        val inputIdx = findMessageInputIndex(nodes, displayHeight) ?: return false
+        val inputNode = nodes[inputIdx]
+        val currentText = inputNode.text.orEmpty()
+        val sendIdx = findSendButtonIndex(nodes, displayWidth, displayHeight, inputNode)
+        val inputCleared = currentText.isEmpty() || currentText != messageText
+        return inputCleared && sendIdx == null
     }
 
     /**

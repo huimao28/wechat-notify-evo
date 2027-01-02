@@ -498,6 +498,8 @@ fun SettingsCategoryScreen(
                 val status = ShizukuReplyBridge.refreshStatus(context)
                 if (status == ShizukuAvailability.PERMISSION_DENIED) {
                     ShizukuReplyBridge.requestPermission(context)
+                } else if (status == ShizukuAvailability.READY) {
+                    ShizukuReplyBridge.warmUpIfEnabled(context)
                 }
             }
             repostConversations()
@@ -1011,7 +1013,7 @@ private fun IntroCard() {
 
 @Composable
 private fun PermissionsSection(state: SettingsUiState, actions: SettingsActions) {
-    val count = if (state.showPostPermission) 2 else 1
+    val count = if (state.showPostPermission) 3 else 2
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         PermissionItem(
             label = "通知使用权",
@@ -1029,6 +1031,18 @@ private fun PermissionsSection(state: SettingsUiState, actions: SettingsActions)
                 onAction = actions.requestPostPermission,
             )
         }
+        PermissionItem(
+            label = "Shizuku 权限（可选）",
+            granted = state.shizukuAvailability == ShizukuAvailability.READY,
+            description = when (state.shizukuAvailability) {
+                ShizukuAvailability.READY -> "已授权，可用于实验性后台无感回复"
+                ShizukuAvailability.PERMISSION_DENIED -> "Shizuku 已运行，点击授予权限（实验性后台回复用）"
+                ShizukuAvailability.NOT_RUNNING -> "Shizuku 未运行，请先通过无线调试启动（实验性后台回复用）"
+                ShizukuAvailability.NOT_INSTALLED -> "未安装 Shizuku（仅实验性后台回复需要）"
+            },
+            shape = settingsGroupItemShape(if (state.showPostPermission) 2 else 1, count),
+            onAction = actions.authorizeShizuku,
+        )
     }
 }
 

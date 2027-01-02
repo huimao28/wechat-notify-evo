@@ -38,7 +38,13 @@ class EvolutionActionReceiver : BroadcastReceiver() {
         val nid = intent.getIntExtra(EXTRA_NID, -1)
         val sourceUserId = intent.getIntExtra(EXTRA_SOURCE_USER_ID, -1)
         if (nid < 0 || sourceUserId != CurrentUserScope.id()) return
-        val conv = ConversationStore.get(nid, sourceUserId)?.takeIf(CurrentUserScope::accepts) ?: return
+        val conv = ConversationStore.get(nid, sourceUserId)?.takeIf(CurrentUserScope::accepts)
+        if (conv == null) {
+            if (intent.action == ACTION_SHIZUKU_REPLY) {
+                showToast(context, "该通知会话已失效，请等待新消息后再试")
+            }
+            return
+        }
         when (intent.action) {
             ACTION_REPLY -> handleReply(context, intent, conv)
             ACTION_SHIZUKU_REPLY -> handleShizukuReply(context, intent, conv)

@@ -175,34 +175,25 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         messageText: String,
         timeoutMs: Long,
     ): String {
-        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        val startedAt = SystemClock.elapsedRealtime()
+        val deadline = startedAt + timeoutMs
         var keyboardToggleClicked = false
+        var inputFocused = false
         var textFilled = false
         var sawWeChatWindow = false
         var titleMatchedOnce = false
+        var fillLenObserved = -1
 
         while (SystemClock.elapsedRealtime() < deadline) {
-            uiSession.clearCacheQuietly()
-            val windows = uiSession.windowsForDisplay(displayId)
-            val wechatRoots = windows
-                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-                .mapNotNull { it.root }
-                .filter { it.packageName?.toString() == WECHAT_PACKAGE }
-
-            if (wechatRoots.isEmpty()) {
+            val frame = readWeChatFrame(uiSession, displayId)
+            if (frame == null) {
                 SystemClock.sleep(POLL_INTERVAL_MS)
                 continue
             }
             sawWeChatWindow = true
 
-            val rawNodes = ArrayList<AccessibilityNodeInfo>(128)
-            val snapshots = ArrayList<ShizukuReplyPolicy.NodeSnapshot>(128)
-            for (root in wechatRoots) {
-                collectNodes(root, rawNodes, snapshots)
-            }
-
             val titleMatches = ShizukuReplyPolicy.hasMatchingChatTitle(
-                nodes = snapshots,
+                nodes = frame.snapshots,
                 expectedTitle = expectedTitle,
                 displayHeight = ShizukuReplyPolicy.DISPLAY_HEIGHT,
             )
@@ -213,17 +204,20 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             titleMatchedOnce = true
 
             val inputIdx = ShizukuReplyPolicy.findMessageInputIndex(
-                nodes = snapshots,
+                nodes = frame.snapshots,
                 displayHeight = ShizukuReplyPolicy.DISPLAY_HEIGHT,
             )
             if (inputIdx == null) {
                 if (!keyboardToggleClicked) {
                     val switchIdx = ShizukuReplyPolicy.findKeyboardSwitchIndex(
-                        nodes = snapshots,
+                        nodes = frame.snapshots,
                         displayHeight = ShizukuReplyPolicy.DISPLAY_HEIGHT,
                     )
                     if (switchIdx != null) {
-                        clickNodeOrParent(rawNodes[switchIdx])
+                        val switchSnap = frame.snapshots[switchIdx]
+                        if (!clickNodeOrParent(frame.rawNodes[switchIdx])) {
+                            tapOnDisplay(uiSession, displayId, switchSnap)
+                        }
                         keyboardToggleClicked = true
                     }
                 }
@@ -231,8 +225,24 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 continue
             }
 
+            val inputNode = frame.rawNodes[inputIdx]
+            val inputSnap = frame.snapshots[inputIdx]
+
+            if (!inputFocused) {
+                inputNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                clickNodeOrParent(inputNode)
+                injectMotionTapOnDisplay(
+                    uiSession,
+                    displayId,
+                    (inputSnap.left + inputSnap.right) / 2f,
+                    (inputSnap.top + inputSnap.bottom) / 2f,
+                )
+                inputFocused = true
+                SystemClock.sleep(POST_FOCUS_SETTLE_MS)
+                continue
+            }
+
             if (!textFilled) {
-                val inputNode = rawNodes[inputIdx]
                 val args = Bundle().apply {
                     putCharSequence(
                         AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
@@ -245,44 +255,189 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                     continue
                 }
                 textFilled = true
-                // Wait briefly for WeChat to switch '+' into the green Send button.
                 SystemClock.sleep(POST_FILL_SETTLE_MS)
                 continue
             }
 
+            fillLenObserved = inputSnap.text?.length ?: 0
             val sendIdx = ShizukuReplyPolicy.findSendButtonIndex(
-                nodes = snapshots,
+                nodes = frame.snapshots,
                 displayWidth = ShizukuReplyPolicy.DISPLAY_WIDTH,
                 displayHeight = ShizukuReplyPolicy.DISPLAY_HEIGHT,
+                inputNode = inputSnap,
             )
-            if (sendIdx != null) {
-                val clicked = clickNodeOrParent(rawNodes[sendIdx])
-                if (clicked) {
-                    SystemClock.sleep(POST_SEND_WAIT_MS)
-                    return ShizukuReplyPolicy.encodeOk("sent_on_display=$displayId")
+            if (sendIdx == null) {
+                if (fillLenObserved == 0) {
+                    val args = Bundle().apply {
+                        putCharSequence(
+                            AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                            messageText,
+                        )
+                    }
+                    inputNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                 }
+                SystemClock.sleep(POLL_INTERVAL_MS)
+                continue
             }
-            SystemClock.sleep(POLL_INTERVAL_MS)
+
+            val sendRaw = frame.rawNodes[sendIdx]
+            val sendSnap = frame.snapshots[sendIdx]
+            val cx = (sendSnap.left + sendSnap.right) / 2f
+            val cy = (sendSnap.top + sendSnap.bottom) / 2f
+
+            // Attempt 1: Accessibility ACTION_CLICK, then verify EditText actually cleared.
+            clickNodeOrParent(sendRaw)
+            SystemClock.sleep(POST_CLICK_VERIFY_MS)
+            val afterClick = readWeChatFrame(uiSession, displayId)
+            val afterClickLen = afterClick?.let { currentInputLength(it.snapshots) } ?: -1
+            if (afterClick != null && ShizukuReplyPolicy.isReplyCommitted(afterClick.snapshots, messageText)) {
+                return finishCommittedSend(displayId, "a11y_click", startedAt, fillLenObserved)
+            }
+
+            // Attempt 2: Direct MotionEvent touch injection targeting virtual displayId.
+            injectMotionTapOnDisplay(uiSession, displayId, cx, cy)
+            SystemClock.sleep(POST_TAP_VERIFY_MS)
+            val afterMotion = readWeChatFrame(uiSession, displayId)
+            val afterMotionLen = afterMotion?.let { currentInputLength(it.snapshots) } ?: -1
+            if (afterMotion != null && ShizukuReplyPolicy.isReplyCommitted(afterMotion.snapshots, messageText)) {
+                return finishCommittedSend(displayId, "motion_tap", startedAt, fillLenObserved)
+            }
+
+            // Attempt 3: `input -d <displayId> tap <x> <y>` shell fallback.
+            shellTapOnDisplay(displayId, cx.toInt(), cy.toInt())
+            SystemClock.sleep(POST_TAP_VERIFY_MS)
+            val afterShell = readWeChatFrame(uiSession, displayId)
+            val afterShellLen = afterShell?.let { currentInputLength(it.snapshots) } ?: -1
+            if (afterShell != null && ShizukuReplyPolicy.isReplyCommitted(afterShell.snapshots, messageText)) {
+                return finishCommittedSend(displayId, "shell_tap", startedAt, fillLenObserved)
+            }
+
+            val elapsed = SystemClock.elapsedRealtime() - startedAt
+            return ShizukuReplyPolicy.encodeError(
+                "SEND_NOT_CONSUMED",
+                "已点发送但输入框未清空 (disp=$displayId, ms=$elapsed, fill=$fillLenObserved, len=$afterClickLen/$afterMotionLen/$afterShellLen, send=[${sendSnap.left},${sendSnap.top},${sendSnap.right},${sendSnap.bottom}])",
+            )
         }
 
+        val elapsed = SystemClock.elapsedRealtime() - startedAt
         return when {
             !sawWeChatWindow -> ShizukuReplyPolicy.encodeError(
                 "NO_WECHAT_WINDOW",
-                "虚拟屏未出现微信窗口（可能被系统强制切回主屏或权限受限）",
+                "虚拟屏未出现微信窗口 (disp=$displayId, ms=$elapsed)",
             )
             !titleMatchedOnce -> ShizukuReplyPolicy.encodeError(
                 "TITLE_MISMATCH",
-                "未匹配到目标会话标题，为防止发错人已安全中止",
+                "未匹配到目标会话标题，已安全中止 (disp=$displayId, ms=$elapsed)",
             )
             !textFilled -> ShizukuReplyPolicy.encodeError(
                 "NO_INPUT_BOX",
-                "未找到聊天输入框（可能处于语音/异常状态）",
+                "未找到聊天输入框 (disp=$displayId, ms=$elapsed)",
             )
             else -> ShizukuReplyPolicy.encodeError(
                 "NO_SEND_BUTTON",
-                "已填文本但未找到发送按钮",
+                "已填文本(len=$fillLenObserved)但未找到输入框右侧发送按钮 (disp=$displayId, ms=$elapsed)",
             )
         }
+    }
+
+    private data class WeChatFrame(
+        val rawNodes: List<AccessibilityNodeInfo>,
+        val snapshots: List<ShizukuReplyPolicy.NodeSnapshot>,
+    )
+
+    private fun readWeChatFrame(uiSession: UiAutomationSession, displayId: Int): WeChatFrame? {
+        uiSession.clearCacheQuietly()
+        val windows = uiSession.windowsForDisplay(displayId)
+        val wechatRoots = windows
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .mapNotNull { it.root }
+            .filter { it.packageName?.toString() == WECHAT_PACKAGE }
+        if (wechatRoots.isEmpty()) return null
+
+        val rawNodes = ArrayList<AccessibilityNodeInfo>(128)
+        val snapshots = ArrayList<ShizukuReplyPolicy.NodeSnapshot>(128)
+        for (root in wechatRoots) {
+            collectNodes(root, rawNodes, snapshots)
+        }
+        return WeChatFrame(rawNodes, snapshots)
+    }
+
+    private fun currentInputLength(snapshots: List<ShizukuReplyPolicy.NodeSnapshot>): Int {
+        val idx = ShizukuReplyPolicy.findMessageInputIndex(snapshots, ShizukuReplyPolicy.DISPLAY_HEIGHT)
+            ?: return -1
+        return snapshots[idx].text?.length ?: 0
+    }
+
+    private fun finishCommittedSend(
+        displayId: Int,
+        via: String,
+        startedAt: Long,
+        fillLen: Int,
+    ): String {
+        // Give WeChat's NetSceneSendMsg enough time to persist & dispatch before tearing down the display.
+        SystemClock.sleep(POST_COMMIT_SETTLE_MS)
+        runShellCommand(listOf("input", "-d", displayId.toString(), "keyevent", "4"), 2_000L)
+        SystemClock.sleep(POST_BACK_WAIT_MS)
+        val elapsed = SystemClock.elapsedRealtime() - startedAt
+        return ShizukuReplyPolicy.encodeOk("disp=$displayId, via=$via, fill=$fillLen->0, ms=$elapsed")
+    }
+
+    private fun tapOnDisplay(
+        uiSession: UiAutomationSession,
+        displayId: Int,
+        snap: ShizukuReplyPolicy.NodeSnapshot,
+    ) {
+        val cx = (snap.left + snap.right) / 2f
+        val cy = (snap.top + snap.bottom) / 2f
+        if (!injectMotionTapOnDisplay(uiSession, displayId, cx, cy)) {
+            shellTapOnDisplay(displayId, cx.toInt(), cy.toInt())
+        }
+    }
+
+    private fun injectMotionTapOnDisplay(
+        uiSession: UiAutomationSession,
+        displayId: Int,
+        x: Float,
+        y: Float,
+    ): Boolean = runCatching {
+        val now = SystemClock.uptimeMillis()
+        val down = android.view.MotionEvent.obtain(
+            now, now, android.view.MotionEvent.ACTION_DOWN, x, y, 0
+        ).apply {
+            source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            setEventDisplayId(this, displayId)
+        }
+        val up = android.view.MotionEvent.obtain(
+            now, now + 35L, android.view.MotionEvent.ACTION_UP, x, y, 0
+        ).apply {
+            source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            setEventDisplayId(this, displayId)
+        }
+        try {
+            val dOk = uiSession.injectInputEvent(down, true)
+            SystemClock.sleep(35L)
+            val uOk = uiSession.injectInputEvent(up, true)
+            dOk && uOk
+        } finally {
+            down.recycle()
+            up.recycle()
+        }
+    }.getOrDefault(false)
+
+    private fun setEventDisplayId(event: android.view.InputEvent, displayId: Int) {
+        val m = android.view.InputEvent::class.java.getMethod(
+            "setDisplayId",
+            Int::class.javaPrimitiveType,
+        )
+        m.invoke(event, displayId)
+    }
+
+    private fun shellTapOnDisplay(displayId: Int, x: Int, y: Int): Boolean {
+        val res = runShellCommand(
+            listOf("input", "-d", displayId.toString(), "tap", x.toString(), y.toString()),
+            3_000L,
+        )
+        return res.ok
     }
 
     private fun collectNodes(
@@ -362,18 +517,29 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             "-f",
             "0x34000000",
         )
+        return runShellCommand(cmd, 3_500L)
+    }
+
+    private fun runShellCommand(cmd: List<String>, timeoutMs: Long): LaunchResult {
+        var proc: java.lang.Process? = null
         return try {
-            val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
+            proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
+            val finished = proc.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            if (!finished) {
+                proc.destroyForcibly()
+                return LaunchResult(false, "${cmd.firstOrNull()} timed out (${timeoutMs}ms)")
+            }
             val output = proc.inputStream.bufferedReader().use { it.readText().trim() }
-            val code = proc.waitFor()
+            val code = proc.exitValue()
             if (code == 0 && !output.contains("Error:", ignoreCase = true) &&
                 !output.contains("SecurityException", ignoreCase = true)
             ) {
-                LaunchResult(true, "am_ok")
+                LaunchResult(true, "ok")
             } else {
-                LaunchResult(false, "am exit=$code: ${output.take(180)}")
+                LaunchResult(false, "exit=$code: ${output.take(180)}")
             }
         } catch (t: Throwable) {
+            proc?.destroyForcibly()
             LaunchResult(false, "${t.javaClass.simpleName}: ${t.message}")
         }
     }
@@ -451,6 +617,9 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         fun windowsForDisplay(displayId: Int): List<AccessibilityWindowInfo> =
             windowsOnAllDisplays().get(displayId).orEmpty()
 
+        fun injectInputEvent(event: android.view.InputEvent, sync: Boolean): Boolean =
+            uiAutomation.injectInputEvent(event, sync)
+
         fun closeQuietly() {
             runCatching {
                 uiAutomation.javaClass.getMethod("disconnect").invoke(uiAutomation)
@@ -519,8 +688,12 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         private const val VIRTUAL_DISPLAY_NAME = "wne_bg_reply"
         private const val FLAG_DISPLAY_TRUSTED = 1 shl 7 // Display.FLAG_TRUSTED
         private const val POLL_INTERVAL_MS = 120L
-        private const val POST_FILL_SETTLE_MS = 180L
-        private const val POST_SEND_WAIT_MS = 450L
+        private const val POST_FOCUS_SETTLE_MS = 160L
+        private const val POST_FILL_SETTLE_MS = 220L
+        private const val POST_CLICK_VERIFY_MS = 280L
+        private const val POST_TAP_VERIFY_MS = 320L
+        private const val POST_COMMIT_SETTLE_MS = 1_000L
+        private const val POST_BACK_WAIT_MS = 150L
         private const val MAX_NODES_PER_TICK = 400
 
         private fun ensureHiddenApiBypass() {

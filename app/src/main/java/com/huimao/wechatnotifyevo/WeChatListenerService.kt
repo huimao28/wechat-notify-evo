@@ -395,6 +395,7 @@ class WeChatListenerService : NotificationListenerService() {
         // still goes through the coordinator and remains preference-gated.
         KeepAliveCoordinator.restoreIfEnabled(this)
         ShizukuReplyBridge.ensureListenersRegistered()
+        ShizukuReplyBridge.warmUpIfEnabled(this)
     }
 
     private fun seedOwnBubbleStates() {

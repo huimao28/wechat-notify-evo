@@ -124,6 +124,16 @@ object ShizukuReplyBridge {
         }
     }
 
+    /** Pre-warms the remote Shizuku UserService so the first inline reply does not stall on cold bind. */
+    fun warmUpIfEnabled(context: Context) {
+        val appContext = context.applicationContext
+        if (!Prefs.isShizukuReplyEnabled(appContext)) return
+        if (refreshStatus(appContext) != ShizukuAvailability.READY) return
+        worker.execute {
+            runCatching { getOrBindService(appContext) }
+        }
+    }
+
     fun runProbe(context: Context, onComplete: ((ShizukuReplyPolicy.ReplyResult) -> Unit)? = null) {
         val appContext = context.applicationContext
         if (probeBusy) return

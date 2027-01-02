@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
         ConversationShortcuts.pruneOrphans(this)
         KeepAliveCoordinator.restoreIfEnabled(this)
         ShizukuReplyBridge.ensureListenersRegistered()
+        ShizukuReplyBridge.warmUpIfEnabled(this)
         // Opening the app is an explicit diagnostic/retry trigger for any active
         // WeChat call already present before the listener process reconnected.
         WeChatListenerService.reconcileActiveCalls()

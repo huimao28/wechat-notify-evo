@@ -69,16 +69,28 @@ class ShizukuReplyPolicyTest {
         assertEquals(1, ShizukuReplyPolicy.findMessageInputIndex(textModeNodes))
     }
 
-    @Test fun `findSendButtonIndex requires bottom right region to avoid clicking chat bubbles`() {
+    @Test fun `findSendButtonIndex requires bottom right region aligned with input box`() {
+        val input = node(0, className = "android.widget.EditText", editable = true, left = 100, top = 1140, right = 540, bottom = 1240)
         val nodes = listOf(
-            // Incoming bubble saying "发送" on left side of chat -> must be ignored
-            node(0, text = "发送", left = 60, top = 800, right = 180, bottom = 860, clickable = true),
-            // Real green Send button on bottom right
-            node(1, className = "android.widget.Button", text = "发送", left = 560, top = 1140, right = 700, bottom = 1240, clickable = true),
+            input,
+            // Sent bubble saying "发送" on right side above input -> must be ignored when aligned with input
+            node(1, text = "发送", left = 560, top = 800, right = 680, bottom = 860, clickable = true),
+            // Real green Send button on bottom right next to input
+            node(2, className = "android.widget.Button", text = "发送", left = 560, top = 1145, right = 700, bottom = 1235, clickable = true),
         )
-        assertEquals(1, ShizukuReplyPolicy.findSendButtonIndex(nodes))
+        assertEquals(2, ShizukuReplyPolicy.findSendButtonIndex(nodes, inputNode = input))
+        assertNull(ShizukuReplyPolicy.findSendButtonIndex(listOf(input, nodes[1]), inputNode = input))
+    }
 
-        assertNull(ShizukuReplyPolicy.findSendButtonIndex(listOf(nodes[0])))
+    @Test fun `isReplyCommitted requires cleared input and absence of Send button`() {
+        val filledInput = node(0, className = "android.widget.EditText", text = "你好", editable = true, left = 100, top = 1140, right = 540, bottom = 1240)
+        val sendBtn = node(1, className = "android.widget.Button", text = "发送", left = 560, top = 1145, right = 700, bottom = 1235, clickable = true)
+        assertFalse(ShizukuReplyPolicy.isReplyCommitted(listOf(filledInput, sendBtn), "你好"))
+        assertFalse(ShizukuReplyPolicy.isReplyCommitted(listOf(filledInput), "你好"))
+
+        val clearedInput = filledInput.copy(text = "")
+        assertFalse(ShizukuReplyPolicy.isReplyCommitted(listOf(clearedInput, sendBtn), "你好"))
+        assertTrue(ShizukuReplyPolicy.isReplyCommitted(listOf(clearedInput), "你好"))
     }
 
     @Test fun `wire result encoding and parsing round-trips cleanly`() {
