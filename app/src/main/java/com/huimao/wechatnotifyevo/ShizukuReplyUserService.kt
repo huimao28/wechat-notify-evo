@@ -1001,7 +1001,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
 
     private fun connectUiAutomation(shellContext: Context): UiAutomationSession {
         var lastError: Throwable? = null
-        for (attempt in 0..1) {
+        for (attempt in 0..2) {
             val thread = HandlerThread("WneShizukuUiAuto").apply { start() }
             var uiAutomation: UiAutomation? = null
             try {
@@ -1031,12 +1031,44 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                     uiAutomation?.let { it.javaClass.getMethod("disconnect").invoke(it) }
                 }
                 runCatching { thread.quitSafely() }
-                if (attempt == 0) {
-                    SystemClock.sleep(200L)
+                if (attempt < 2) {
+                    if (t.message?.contains("already registered", ignoreCase = true) == true) {
+                        killStaleSiblingServices()
+                        SystemClock.sleep(300L)
+                    } else {
+                        SystemClock.sleep(200L)
+                    }
                 }
             }
         }
         throw lastError ?: IllegalStateException("UiAutomation connect failed")
+    }
+
+    /**
+     * Kills any orphaned earlier `shizuku_reply` shell process (same UID 2000) that may still be
+     * holding AccessibilityManagerService's single UiAutomationService slot after an upgrade/hang.
+     */
+    private fun killStaleSiblingServices(): Int {
+        val myPid = Process.myPid()
+        var killed = 0
+        val procDir = java.io.File("/proc")
+        val entries = runCatching { procDir.listFiles() }.getOrNull() ?: return 0
+        for (entry in entries) {
+            val pid = entry.name.toIntOrNull() ?: continue
+            if (pid == myPid) continue
+            val cmdline = runCatching {
+                java.io.File(entry, "cmdline").readText()
+            }.getOrNull() ?: continue
+            if (cmdline.contains("wechatnotifyevo") &&
+                (cmdline.contains("shizuku_reply") || cmdline.contains("ShizukuReplyUserService"))
+            ) {
+                runCatching {
+                    Process.killProcess(pid)
+                    killed++
+                }
+            }
+        }
+        return killed
     }
 
     private fun instantiateUiAutomation(

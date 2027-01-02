@@ -32,7 +32,7 @@ object ShizukuReplyBridge {
     private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
     private const val PERMISSION_REQUEST_CODE = 10412
     private const val SERVICE_BIND_TIMEOUT_SEC = 5L
-    private const val USER_SERVICE_VERSION = 2
+    private const val USER_SERVICE_VERSION = 3
 
     private val worker = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "wne-shizuku-reply").apply { isDaemon = true }
