@@ -196,5 +196,16 @@ class ShizukuReplyPolicyTest {
         assertEquals(0, ShizukuReplyPolicy.findMessageInputIndex(listOf(input, send), displayHeight = h, displayWidth = w))
         assertEquals(1, ShizukuReplyPolicy.findSendButtonIndex(listOf(input, send), displayWidth = w, displayHeight = h, inputNode = input))
     }
+
+    @Test fun `titlesMatch unwraps WeChat TalkBack header and multiline subtitles`() {
+        assertTrue(ShizukuReplyPolicy.titlesMatch("当前所在页面,与huimao的聊天", "huimao"))
+        assertTrue(ShizukuReplyPolicy.titlesMatch("与家庭群(8)的聊天", "家庭群"))
+        assertTrue(ShizukuReplyPolicy.titlesMatch("huimao\n对方正在输入...", "huimao"))
+        assertFalse(ShizukuReplyPolicy.titlesMatch("当前所在页面,与huimao2的聊天", "huimao"))
+
+        val nodes = listOf(node(0, desc = "与huimao2的聊天", top = 100, bottom = 160))
+        assertFalse(ShizukuReplyPolicy.hasMatchingTitleAnywhere(nodes, "huimao"))
+        assertTrue(ShizukuReplyPolicy.hasSubstringMatchAnywhere(nodes, "huimao"))
+    }
 }
 

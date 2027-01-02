@@ -89,6 +89,10 @@ object DiagnosticsPlatform {
             DiagnosticStatus("Android Auto 包版本", auto.version ?: "未检测"),
             DiagnosticStatus("Android Auto 连接", connectionDescription(autoConnection.type), connectionHealth(autoConnection.type)),
             DiagnosticStatus("Android Auto 连接检测", "${autoConnection.source}；最近更新：${connectionUpdatedAt(autoConnection.updatedAtMillis)}"),
+            DiagnosticStatus("Shizuku 后台回复开关", if (Prefs.isShizukuReplyEnabled(app)) "开启" else "关闭"),
+            DiagnosticStatus("Shizuku 权限状态", ShizukuReplyBridge.availability.name),
+            DiagnosticStatus("Shizuku 虚拟屏自检", ShizukuReplyBridge.probeSummary.ifBlank { "未执行" }),
+            DiagnosticStatus("Shizuku 最近一次回复", ShizukuReplyBridge.lastReplySummary.ifBlank { "无记录" }),
         )
         val version = try { app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "未知" } catch (_: Exception) { "未知" }
         return DiagnosticSnapshot(version, statuses, Build.MANUFACTURER, Build.BRAND, Build.MODEL, "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")

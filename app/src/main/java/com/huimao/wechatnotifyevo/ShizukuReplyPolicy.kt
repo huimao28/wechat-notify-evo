@@ -28,6 +28,7 @@ object ShizukuReplyPolicy {
     private val TRAILING_GROUP_COUNT = Regex("""[\s\u00A0]*[(（]\d+[)）]\s*$""")
     private val MULTI_SPACE = Regex("""\s+""")
     private val INVISIBLE_MARKS = Regex("""[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]""")
+    private val WECHAT_TALKBACK_TITLE = Regex("""^(?:当前所在页面[,，\s]*)?与(.+)的聊天$""")
 
     private val SEND_LABELS = setOf("发送", "发 送", "傳送", "传 送", "send")
     private val KEYBOARD_SWITCH_HINTS = listOf("切换到键盘", "切换键盘", "文字输入", "keyboard")
@@ -110,22 +111,30 @@ object ShizukuReplyPolicy {
         if (raw.isNullOrBlank()) return ""
         val stripped = raw.replace(INVISIBLE_MARKS, "")
         val collapsed = stripped.trim().replace(MULTI_SPACE, " ")
-        return collapsed.replace(TRAILING_GROUP_COUNT, "").trim()
+        val unwrapped = WECHAT_TALKBACK_TITLE.matchEntire(collapsed)?.groupValues?.getOrNull(1) ?: collapsed
+        return unwrapped.trim().replace(TRAILING_GROUP_COUNT, "").trim()
     }
 
     fun titlesMatch(candidate: String?, expectedTitle: String): Boolean {
         val expected = normalizeTitle(expectedTitle)
-        if (expected.isEmpty()) return false
+        if (expected.isEmpty() || candidate.isNullOrBlank()) return false
+        if (singleLineTitleMatches(candidate, expected)) return true
+        // Support multi-line WeChat headers such as "Name\n@Company" or "Name\n对方正在输入...".
+        val firstLine = candidate.lineSequence().firstOrNull()?.trim().orEmpty()
+        return firstLine.isNotEmpty() && firstLine != candidate.trim() && singleLineTitleMatches(firstLine, expected)
+    }
+
+    private fun singleLineTitleMatches(candidate: String, expectedNormalized: String): Boolean {
         val actual = normalizeTitle(candidate)
         if (actual.isEmpty()) return false
-        if (actual == expected) return true
+        if (actual == expectedNormalized) return true
         // Support ellipsized long group/contact titles in WeChat's top app bar (e.g. "很长的群聊名称…").
         val prefix = when {
             actual.endsWith("…") -> actual.dropLast(1).trim()
             actual.endsWith("...") -> actual.dropLast(3).trim()
             else -> null
         }
-        return prefix != null && prefix.length >= 6 && expected.startsWith(prefix)
+        return prefix != null && prefix.length >= 6 && expectedNormalized.startsWith(prefix)
     }
 
     private fun effectiveNodeVisible(
@@ -169,6 +178,21 @@ object ShizukuReplyPolicy {
         expectedTitle: String,
     ): Boolean = nodes.any { node ->
         titlesMatch(node.text, expectedTitle) || titlesMatch(node.contentDescription, expectedTitle)
+    }
+
+    /**
+     * Checks whether expectedTitle appears as a substring of any node text/desc (sanitized diagnostics only).
+     */
+    fun hasSubstringMatchAnywhere(
+        nodes: List<NodeSnapshot>,
+        expectedTitle: String,
+    ): Boolean {
+        val expected = normalizeTitle(expectedTitle)
+        if (expected.isEmpty()) return false
+        return nodes.any { node ->
+            node.text?.replace(INVISIBLE_MARKS, "")?.contains(expected) == true ||
+                node.contentDescription?.replace(INVISIBLE_MARKS, "")?.contains(expected) == true
+        }
     }
 
     /** Finds the bottom-bar message EditText on the chat screen (tolerating an open IME). */

@@ -147,7 +147,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             virtualDisplay = created.display
             val displayId = virtualDisplay.display.displayId
 
-            val launchResult = launchWeChatOnDisplay(displayId, targetUser, clearTop = false)
+            val launchResult = launchWeChatOnDisplay(displayId, targetUser, mode = 0)
             if (!launchResult.ok) {
                 return ShizukuReplyPolicy.encodeError("LAUNCH_FAILED", launchResult.detail)
             }
@@ -160,6 +160,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 expectedTitle = targetTitle,
                 messageText = textToSend,
                 timeoutMs = effectiveTimeout,
+                initialLaunchTag = launchResult.detail,
             )
         } catch (t: Throwable) {
             Log.w(TAG, "sendWeChatReply failed: ${t.javaClass.simpleName}: ${t.message}")
@@ -182,6 +183,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         expectedTitle: String,
         messageText: String,
         timeoutMs: Long,
+        initialLaunchTag: String,
     ): String {
         val startedAt = SystemClock.elapsedRealtime()
         val deadline = startedAt + timeoutMs
@@ -195,6 +197,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         var lastRelaunchAt = 0L
         var fillLenObserved = -1
         var lastFrame: WeChatFrame? = null
+        val launchTrace = ArrayList<String>(3).apply { add(initialLaunchTag) }
 
         while (SystemClock.elapsedRealtime() < deadline) {
             val now = SystemClock.elapsedRealtime()
@@ -219,17 +222,23 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 displayWidth = effWidth,
             )
             if (!titleMatches) {
-                // If WeChat migrated to the virtual display onto the home tab or a different chat,
-                // re-deliver Main_User while LauncherUI is already resident on displayId.
+                // If WeChat migrated to the virtual display onto the home tab or another chat,
+                // back out of any active chat and re-deliver Main_User on displayId.
                 val sinceFirstWindow = now - firstWindowAt
                 val sinceLastRelaunch = now - lastRelaunchAt
                 if (relaunchCount < MAX_RELAUNCH_ATTEMPTS &&
                     sinceFirstWindow >= RELAUNCH_FIRST_DELAY_MS &&
                     (relaunchCount == 0 || sinceLastRelaunch >= RELAUNCH_RETRY_INTERVAL_MS)
                 ) {
-                    launchWeChatOnDisplay(displayId, mainUser, clearTop = true)
+                    val nextMode = relaunchCount + 1
+                    if (nextMode == 1) {
+                        runShellCommand(listOf("input", "-d", displayId.toString(), "keyevent", "4"), 2_000L)
+                        SystemClock.sleep(220L)
+                    }
+                    val rlRes = launchWeChatOnDisplay(displayId, mainUser, mode = nextMode)
+                    launchTrace.add(if (rlRes.ok) rlRes.detail else "err")
                     relaunchCount++
-                    lastRelaunchAt = now
+                    lastRelaunchAt = SystemClock.elapsedRealtime()
                 }
                 SystemClock.sleep(POLL_INTERVAL_MS)
                 continue
@@ -355,11 +364,11 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         }
 
         val elapsed = SystemClock.elapsedRealtime() - startedAt
-        val diag = buildFrameDiagnostic(lastFrame, spec, expectedTitle, relaunchCount)
+        val diag = buildFrameDiagnostic(lastFrame, spec, expectedTitle, relaunchCount, launchTrace)
         return when {
             !sawWeChatWindow -> ShizukuReplyPolicy.encodeError(
                 "NO_WECHAT_WINDOW",
-                "虚拟屏未出现微信窗口 (disp=$displayId(${spec.width}x${spec.height}@${spec.dpi}), ms=$elapsed)",
+                "虚拟屏未出现微信窗口 (disp=$displayId(${spec.width}x${spec.height}@${spec.dpi}), ms=$elapsed, am=${launchTrace.joinToString("/")})",
             )
             !titleMatchedOnce -> ShizukuReplyPolicy.encodeError(
                 "TITLE_MISMATCH",
@@ -381,8 +390,9 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         spec: DisplaySpec,
         expectedTitle: String,
         relaunchCount: Int,
+        launchTrace: List<String>,
     ): String {
-        if (frame == null) return "noFrame"
+        if (frame == null) return "noFrame, am=${launchTrace.joinToString("/")}"
         val snaps = frame.snapshots
         val visCount = snaps.count { it.visibleToUser }
         val effW = maxOf(spec.width, frame.windowBounds.right)
@@ -392,11 +402,21 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             it.top in 0..maxTop && it.bottom > it.top &&
                 (!it.text.isNullOrBlank() || !it.contentDescription.isNullOrBlank())
         }
+        val topLenSig = topTextNodes.take(8).joinToString(",") { n ->
+            val tLen = n.text?.trim()?.length ?: 0
+            val dLen = n.contentDescription?.trim()?.length ?: 0
+            when {
+                tLen > 0 && dLen > 0 -> "TD$tLen/$dLen"
+                tLen > 0 -> "T$tLen"
+                else -> "D$dLen"
+            }
+        }
         val hasInput = ShizukuReplyPolicy.findMessageInputIndex(snaps, effH, effW) != null
         val matchAny = ShizukuReplyPolicy.hasMatchingTitleAnywhere(snaps, expectedTitle)
+        val subAny = ShizukuReplyPolicy.hasSubstringMatchAnywhere(snaps, expectedTitle)
         val expLen = ShizukuReplyPolicy.normalizeTitle(expectedTitle).length
         val wb = frame.windowBounds
-        return "nodes=${snaps.size}/vis=$visCount, expLen=$expLen, top=${topTextNodes.size}, in=$hasInput, any=$matchAny, rl=$relaunchCount, win=[${wb.left},${wb.top},${wb.right},${wb.bottom}], spec=${spec.width}x${spec.height}@${spec.dpi}"
+        return "nodes=${snaps.size}/vis=$visCount, expLen=$expLen, top=${topTextNodes.size}[$topLenSig], in=$hasInput, any=$matchAny, sub=$subAny, rl=$relaunchCount, am=${launchTrace.joinToString("/")}, win=[${wb.left},${wb.top},${wb.right},${wb.bottom}]"
     }
 
     private data class WeChatFrame(
@@ -566,34 +586,72 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
     private fun launchWeChatOnDisplay(
         displayId: Int,
         mainUser: String,
-        clearTop: Boolean,
+        mode: Int,
     ): LaunchResult {
         // Use ProcessBuilder argument array directly (no shell string parsing) so mainUser cannot inject commands.
-        val flagsHex = if (clearTop) "0x34000000" else "0x10000000"
-        val cmd = listOf(
-            "am",
-            "start",
-            "--display",
-            displayId.toString(),
-            "-a",
-            "android.intent.action.MAIN",
-            "-c",
-            "android.intent.category.LAUNCHER",
-            "-n",
-            "$WECHAT_PACKAGE/$WECHAT_LAUNCHER_CLASS",
-            "--es",
-            "Main_User",
-            mainUser,
-            "--ez",
-            "Intro_Is_Muti_Talker",
-            "false",
-            "-f",
-            flagsHex,
-        )
-        return runShellCommand(cmd, 3_500L)
+        // Mode 0 omits ACTION_MAIN/CATEGORY_LAUNCHER so ActivityStarter delivers onNewIntent(Main_User)
+        // instead of short-circuiting to START_TASK_TO_FRONT and dropping extras.
+        val cmd = ArrayList<String>(20).apply {
+            add("am")
+            add("start")
+            add("--display")
+            add(displayId.toString())
+            when (mode) {
+                0 -> {
+                    add("-n")
+                    add("$WECHAT_PACKAGE/$WECHAT_LAUNCHER_CLASS")
+                    add("--es")
+                    add("Main_User")
+                    add(mainUser)
+                    add("--ez")
+                    add("Intro_Is_Muti_Talker")
+                    add("false")
+                    add("-f")
+                    add("0x34000000")
+                }
+                1 -> {
+                    add("-a")
+                    add("android.intent.action.MAIN")
+                    add("-n")
+                    add("$WECHAT_PACKAGE/$WECHAT_LAUNCHER_CLASS")
+                    add("--es")
+                    add("Main_User")
+                    add(mainUser)
+                    add("--ez")
+                    add("Intro_Is_Muti_Talker")
+                    add("false")
+                    add("-f")
+                    add("0x34000000")
+                }
+                else -> {
+                    add("-a")
+                    add("android.intent.action.MAIN")
+                    add("-c")
+                    add("android.intent.category.LAUNCHER")
+                    add("-n")
+                    add("$WECHAT_PACKAGE/$WECHAT_LAUNCHER_CLASS")
+                    add("--es")
+                    add("Main_User")
+                    add(mainUser)
+                    add("--ez")
+                    add("Intro_Is_Muti_Talker")
+                    add("false")
+                    add("--ez")
+                    add("Intro_Notify")
+                    add("true")
+                    add("-f")
+                    add("0x14000000")
+                }
+            }
+        }
+        return runShellCommand(cmd, 3_500L, classifyAmOutput = true)
     }
 
-    private fun runShellCommand(cmd: List<String>, timeoutMs: Long): LaunchResult {
+    private fun runShellCommand(
+        cmd: List<String>,
+        timeoutMs: Long,
+        classifyAmOutput: Boolean = false,
+    ): LaunchResult {
         var proc: java.lang.Process? = null
         return try {
             proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
@@ -607,9 +665,20 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             if (code == 0 && !output.contains("Error:", ignoreCase = true) &&
                 !output.contains("SecurityException", ignoreCase = true)
             ) {
-                LaunchResult(true, "ok")
+                val tag = if (classifyAmOutput) {
+                    when {
+                        output.contains("delivered to currently running", ignoreCase = true) -> "delivered"
+                        output.contains("current task has been brought to the front", ignoreCase = true) -> "task_front"
+                        output.contains("Starting:", ignoreCase = true) -> "started"
+                        else -> "ok"
+                    }
+                } else {
+                    "ok"
+                }
+                LaunchResult(true, tag)
             } else {
-                LaunchResult(false, "exit=$code: ${output.take(180)}")
+                val sanitizedErr = if (classifyAmOutput) "am_exit=$code" else "exit=$code: ${output.take(180)}"
+                LaunchResult(false, sanitizedErr)
             }
         } catch (t: Throwable) {
             proc?.destroyForcibly()
