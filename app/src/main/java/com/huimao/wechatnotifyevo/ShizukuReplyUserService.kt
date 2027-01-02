@@ -42,6 +42,9 @@ import kotlin.system.exitProcess
 class ShizukuReplyUserService : IShizukuReplyService.Stub {
 
     private val baseContext: Context?
+    private val uiLock = Any()
+    @Volatile
+    private var sharedUiSession: UiAutomationSession? = null
     private val cleanupExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "wne-shizuku-cleanup").apply { isDaemon = true }
     }
@@ -63,6 +66,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
     override fun getUid(): Int = Process.myUid()
 
     override fun destroy() {
+        invalidateSharedUiSession()
         exitProcess(0)
     }
 
@@ -70,6 +74,24 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         val future = pendingCleanup ?: return
         runCatching { future.get(2_500L, TimeUnit.MILLISECONDS) }
         pendingCleanup = null
+    }
+
+    private fun getOrConnectUiAutomation(shellContext: Context): UiAutomationSession {
+        synchronized(uiLock) {
+            sharedUiSession?.takeIf { it.isAlive() }?.let { return it }
+            sharedUiSession?.closeQuietly()
+            sharedUiSession = null
+            val fresh = connectUiAutomation(shellContext)
+            sharedUiSession = fresh
+            return fresh
+        }
+    }
+
+    private fun invalidateSharedUiSession() {
+        synchronized(uiLock) {
+            sharedUiSession?.closeQuietly()
+            sharedUiSession = null
+        }
     }
 
     override fun probeVirtualDisplay(): String {
@@ -83,7 +105,6 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
 
         var imageReader: ImageReader? = null
         var virtualDisplay: VirtualDisplay? = null
-        var uiSession: UiAutomationSession? = null
         return try {
             val dm = instantiateDisplayManager(shellContext)
             val spec = resolveTargetDisplaySpec(dm)
@@ -99,7 +120,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             val displayFlags = virtualDisplay.display.flags
             val isTrusted = (displayFlags and FLAG_DISPLAY_TRUSTED) != 0
 
-            uiSession = connectUiAutomation(shellContext)
+            val uiSession = getOrConnectUiAutomation(shellContext)
             val allDisplays = uiSession.windowsOnAllDisplays()
             val displayCount = allDisplays.size()
 
@@ -107,13 +128,15 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 "uid=$uid, displayId=$displayId(${spec.width}x${spec.height}@${spec.dpi}), trusted=$isTrusted, reqFlags=0x${created.usedFlags.toString(16)}, a11yDisplays=$displayCount"
             )
         } catch (t: Throwable) {
+            if (t is IllegalStateException && t.message?.contains("not connected", ignoreCase = true) == true) {
+                invalidateSharedUiSession()
+            }
             Log.w(TAG, "probeVirtualDisplay failed: ${t.javaClass.simpleName}: ${t.message}")
             ShizukuReplyPolicy.encodeError(
                 t.javaClass.simpleName,
                 t.message ?: "虚拟屏探测失败",
             )
         } finally {
-            uiSession?.closeQuietly()
             runCatching { virtualDisplay?.release() }
             runCatching { imageReader?.close() }
         }
@@ -143,11 +166,10 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         val effectiveTimeout = timeoutMs.coerceIn(2_500L, 12_000L)
         var imageReader: ImageReader? = null
         var virtualDisplay: VirtualDisplay? = null
-        var uiSession: UiAutomationSession? = null
         var cleanupHandedOff = false
 
         return try {
-            uiSession = connectUiAutomation(shellContext)
+            val uiSession = getOrConnectUiAutomation(shellContext)
 
             // Guardrail: never yank WeChat's single Task away if the user is actively viewing WeChat on Display 0.
             if (isWeChatForegroundOnMainDisplay(uiSession)) {
@@ -175,12 +197,11 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             }
 
             val setupMs = SystemClock.elapsedRealtime() - callStartedAt
-            val activeSession = uiSession
             val activeDisplay = virtualDisplay
             val activeReader = imageReader
             executeReplyStateMachine(
                 shellContext = shellContext,
-                uiSession = activeSession,
+                uiSession = uiSession,
                 displayId = displayId,
                 spec = spec,
                 mainUser = targetUser,
@@ -191,10 +212,13 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 setupMs = setupMs,
                 onCommit = {
                     cleanupHandedOff = true
-                    schedulePostCommitCleanup(activeSession, activeDisplay, activeReader, displayId)
+                    schedulePostCommitCleanup(uiSession, activeDisplay, activeReader, displayId)
                 },
             )
         } catch (t: Throwable) {
+            if (t is IllegalStateException && t.message?.contains("not connected", ignoreCase = true) == true) {
+                invalidateSharedUiSession()
+            }
             Log.w(TAG, "sendWeChatReply failed: ${t.javaClass.simpleName}: ${t.message}")
             ShizukuReplyPolicy.encodeError(
                 t.javaClass.simpleName,
@@ -202,7 +226,6 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             )
         } finally {
             if (!cleanupHandedOff) {
-                uiSession?.closeQuietly()
                 runCatching { virtualDisplay?.release() }
                 runCatching { imageReader?.close() }
             }
@@ -241,6 +264,10 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         var maxVisited = 0
         var lastFrame: WeChatFrame? = null
         val launchTrace = ArrayList<String>(4).apply { add(initialLaunchTag) }
+
+        // Give WeChat's UI thread uninterrupted time to launch & inflate ChattingUIFragment before
+        // sending accessibility tree dump IPCs.
+        SystemClock.sleep(INITIAL_LAUNCH_SETTLE_MS)
 
         while (SystemClock.elapsedRealtime() < deadline) {
             loopCount++
@@ -588,17 +615,20 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             try {
                 // Give WeChat's NetSceneSendMsg enough time to persist & dispatch before tearing down the display.
                 SystemClock.sleep(POST_COMMIT_SETTLE_MS)
-                sendBackKeyOnDisplay(uiSession, displayId)
+                sendBackKeyOnDisplay(uiSession, displayId, allowShellFallback = false)
                 SystemClock.sleep(POST_BACK_WAIT_MS)
             } finally {
-                uiSession.closeQuietly()
                 runCatching { virtualDisplay.release() }
                 runCatching { imageReader.close() }
             }
         }
     }
 
-    private fun sendBackKeyOnDisplay(uiSession: UiAutomationSession, displayId: Int) {
+    private fun sendBackKeyOnDisplay(
+        uiSession: UiAutomationSession,
+        displayId: Int,
+        allowShellFallback: Boolean = true,
+    ) {
         val injected = runCatching {
             val now = SystemClock.uptimeMillis()
             val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0).apply {
@@ -612,7 +642,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             val uOk = uiSession.injectInputEvent(up, false)
             dOk && uOk
         }.getOrDefault(false)
-        if (!injected) {
+        if (!injected && allowShellFallback) {
             runShellCommand(listOf("input", "-d", displayId.toString(), "keyevent", "4"), 2_000L)
         }
     }
@@ -969,6 +999,10 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         private val thread: HandlerThread,
         private val uiAutomation: UiAutomation,
     ) {
+        fun isAlive(): Boolean = runCatching {
+            thread.isAlive && uiAutomation.serviceInfo != null
+        }.getOrDefault(false)
+
         fun clearCacheQuietly() {
             runCatching {
                 uiAutomation.javaClass.getMethod("clearCache").invoke(uiAutomation)
@@ -1093,20 +1127,21 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         private const val WECHAT_LAUNCHER_CLASS = "com.tencent.mm.ui.LauncherUI"
         private const val VIRTUAL_DISPLAY_NAME = "wne_bg_reply"
         private const val FLAG_DISPLAY_TRUSTED = 1 shl 7 // Display.FLAG_TRUSTED
-        private const val POLL_INTERVAL_MS = 35L
-        private const val VERIFY_POLL_MS = 35L
-        private const val RELAUNCH_FIRST_DELAY_MS = 850L
+        private const val INITIAL_LAUNCH_SETTLE_MS = 350L
+        private const val POLL_INTERVAL_MS = 100L
+        private const val VERIFY_POLL_MS = 90L
+        private const val RELAUNCH_FIRST_DELAY_MS = 950L
         private const val RELAUNCH_RETRY_INTERVAL_MS = 1_500L
         private const val MAX_RELAUNCH_ATTEMPTS = 2
-        private const val POST_FOCUS_SETTLE_MS = 100L
-        private const val POST_FILL_SETTLE_MS = 45L
-        private const val POST_CLICK_VERIFY_MS = 220L
-        private const val POST_TAP_VERIFY_MS = 280L
+        private const val POST_FOCUS_SETTLE_MS = 120L
+        private const val POST_FILL_SETTLE_MS = 90L
+        private const val POST_CLICK_VERIFY_MS = 270L
+        private const val POST_TAP_VERIFY_MS = 300L
         private const val POST_COMMIT_SETTLE_MS = 850L
         private const val POST_BACK_WAIT_MS = 100L
         private const val MAX_NODES_PER_TICK = 2_500
         private const val MAX_VISIT_NODES = 6_000
-        private const val SOFT_MATCH_SETTLE_MS = 40L
+        private const val SOFT_MATCH_SETTLE_MS = 80L
 
         private fun ensureHiddenApiBypass() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
