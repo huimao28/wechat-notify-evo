@@ -183,6 +183,7 @@ private fun AppContent(
                         openDetail(HistoryDetailRoute(id))
                     },
                     onLoadMore = historyViewModel::loadMoreConversations,
+                    onSearchQuery = historyViewModel::setSearchQuery,
                     onClear = historyViewModel::clearAll,
                 )
             }
