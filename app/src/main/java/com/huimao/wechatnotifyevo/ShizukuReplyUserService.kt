@@ -215,7 +215,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
             val effWidth = maxOf(spec.width, frame.windowBounds.right)
             val effHeight = maxOf(spec.height, frame.windowBounds.bottom)
 
-            val titleMatches = frame.windowTitles.any {
+            val strictTitle = frame.windowTitles.any {
                 ShizukuReplyPolicy.titlesMatch(it, expectedTitle)
             } || ShizukuReplyPolicy.hasMatchingChatTitle(
                 nodes = frame.snapshots,
@@ -223,6 +223,14 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
                 displayHeight = effHeight,
                 displayWidth = effWidth,
             )
+            // WeChat 8.0.80 hides the chat ActionBar title from accessibility. Main_User already targets
+            // the conversation; accept it once the chat input exists and the target name is present
+            // on the page (e.g. the contact avatar description), after the page has settled.
+            val softTitle = !strictTitle &&
+                now - firstWindowAt >= SOFT_MATCH_SETTLE_MS &&
+                ShizukuReplyPolicy.findMessageInputIndex(frame.snapshots, effHeight, effWidth) != null &&
+                ShizukuReplyPolicy.hasSubstringMatchAnywhere(frame.snapshots, expectedTitle)
+            val titleMatches = strictTitle || softTitle
             if (!titleMatches) {
                 // If WeChat migrated to the virtual display onto the home tab or another chat,
                 // back out of any active chat and re-deliver Main_User on displayId.
@@ -909,6 +917,7 @@ class ShizukuReplyUserService : IShizukuReplyService.Stub {
         private const val POST_BACK_WAIT_MS = 150L
         private const val MAX_NODES_PER_TICK = 2_500
         private const val MAX_VISIT_NODES = 6_000
+        private const val SOFT_MATCH_SETTLE_MS = 700L
 
         private fun ensureHiddenApiBypass() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
